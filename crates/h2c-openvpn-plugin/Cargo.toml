@@ -1,0 +1,27 @@
+[package]
+name = "h2c-openvpn-plugin"
+description = "C-ABI OpenVPN server plugin (libh2c_openvpn_plugin) attaching unmodified OpenVPN clients to OpenH2C Cloud VLANs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories = ["network-programming"]
+documentation = "https://docs.rs/h2c-openvpn-plugin"
+readme = "README.md"
+
+[lib]
+name = "h2c_openvpn_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+h2c-vpn-server.workspace = true
+hex = "0.4"
+
+[dev-dependencies]
+h2c-advd.workspace = true
+h2c-core.workspace = true
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "time"] }

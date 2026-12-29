@@ -1,0 +1,30 @@
+[package]
+name = "h2c-admin"
+description = "OpenH2C CLI for Cloud VLAN provisioning, peer enrollment, zero-knowledge #domain claims, and multi-provider route search"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities", "network-programming", "cryptography"]
+documentation = "https://docs.rs/h2c-admin"
+readme = "README.md"
+
+[[bin]]
+name = "h2c-admin"
+path = "src/main.rs"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }{ archive-suffix }"
+pkg-fmt = "tgz"
+
+[dependencies]
+h2c-core.workspace = true
+h2c-advd.workspace = true
+
+clap = { version = "4.6", features = ["derive"] }
+hex = "0.4"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "fs"] }

@@ -1,0 +1,42 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt procd init script for H2C-enabled routers (runs h2c-homed in router-nvram mode)
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/h2c-homed
+
+start_service() {
+	config_load h2c
+
+	local enabled domain lan_ip lan_cidr router_ui data_dir root_key
+	config_get_bool enabled main enabled 1
+	[ "$enabled" -eq 0 ] && return 0
+
+	config_get domain main domain "#my-home"
+	config_get lan_ip main lan_ipv4 "10.0.0.1"
+	config_get lan_cidr main lan_cidr "10.0.0.0/24"
+	config_get router_ui main oem_router_ui_url "https://10.0.0.1"
+	config_get data_dir main data_dir "/overlay/h2c-data"
+	config_get root_key main root_key "/etc/h2c/h2c-home-root.key"
+
+	mkdir -p /etc/h2c "$data_dir" /run/h2c
+
+	procd_open_instance
+	procd_set_param command "$PROG" \
+		--domain "$domain" \
+		--platform-mode router-nvram \
+		--oem-router-ui-url "$router_ui" \
+		--oem-nvram-status-file /run/h2c/oem-vpn-status.json \
+		--lan-ipv4 "$lan_ip" \
+		--lan-cidr "$lan_cidr" \
+		--root-key "$root_key" \
+		--data-dir "$data_dir" \
+		--panel-listen "${lan_ip}:9801" \
+		--apply-nftables
+	procd_set_param respawn
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

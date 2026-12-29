@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenH2C Home Control Panel (:9801)</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  :root {
+    --bg: #020617;
+    --panel: #0f172a;
+    --panel-alt: #1e293b;
+    --border: #1e293b;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #10b981;
+    --accent-hover: #34d399;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; }
+  header { background: rgba(15,23,42,0.92); border-bottom: 1px solid var(--border); padding: 0.9rem 1.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; position: sticky; top: 0; z-index: 20; backdrop-filter: blur(8px); }
+  .brand { display: flex; align-items: center; gap: 0.75rem; }
+  .logo-img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 2px 10px rgba(34,211,238,0.18); border: 1px solid rgba(56,189,248,0.28); flex-shrink: 0; }
+  .badge { font-size: 0.72rem; font-family: var(--mono); padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid rgba(16,185,129,0.35); background: rgba(16,185,129,0.12); color: #6ee7b7; }
+  .badge-warn { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); color: #fcd34d; }
+  .badge-danger { border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); color: #fca5a5; }
+  .container { max-width: 1220px; margin: 0 auto; padding: 1.5rem; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; }
+  .tab-btn { background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.9rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+  .tab-btn.active { background: rgba(16,185,129,0.16); color: var(--accent-hover); border-color: rgba(16,185,129,0.45); }
+  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.2rem; margin-bottom: 1rem; }
+  h2 { margin: 0 0 0.4rem 0; font-size: 1.1rem; }
+  h3 { margin: 0 0 0.5rem 0; font-size: 0.95rem; color: #e2e8f0; }
+  p.sub { margin: 0 0 1rem 0; font-size: 0.82rem; color: var(--muted); }
+  label { display: block; font-size: 0.76rem; color: var(--muted); margin-bottom: 0.25rem; font-weight: 600; }
+  input, select, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid #334155; border-radius: 8px; padding: 0.5rem 0.7rem; font-size: 0.85rem; margin-bottom: 0.7rem; font-family: inherit; }
+  input.mono, textarea.mono, code, pre { font-family: var(--mono); }
+  pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 0.8rem; font-size: 0.76rem; overflow-x: auto; color: #cbd5e1; margin: 0.5rem 0; }
+  button.btn { background: var(--accent); color: #022c22; border: none; border-radius: 8px; padding: 0.52rem 1rem; font-size: 0.83rem; font-weight: 700; cursor: pointer; }
+  button.btn:hover { background: var(--accent-hover); }
+  button.btn-secondary { background: var(--panel-alt); color: var(--text); border: 1px solid #334155; }
+  button.btn-danger { background: var(--danger); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  th, td { text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 0.73rem; text-transform: uppercase; }
+  .hidden { display: none !important; }
+  .toast { padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1rem; font-size: 0.84rem; border: 1px solid rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); color: #a7f3d0; }
+  .toast.err { border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.14); color: #fecaca; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; justify-content: space-between; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/favicon.svg" alt="OpenH2C" class="logo-img">
+    <div>
+      <div style="font-weight:700;font-size:1rem;">OpenH2C Reference Home Panel <code style="color:var(--accent);font-size:0.82rem;">:9801</code></div>
+      <div id="hdr-domain" style="font-size:0.75rem;color:var(--muted);font-family:var(--mono);">Loading node identity...</div>
+    </div>
+  </div>
+  <div class="row">
+    <span id="hdr-platform" class="badge">Detecting Hardware Mode...</span>
+    <span id="hdr-vpn" class="badge">VPN: Checking...</span>
+    <button id="btn-logout" class="btn btn-secondary hidden" onclick="logoutPanel()">Lock Panel</button>
+  </div>
+</header>
+
+<div class="container">
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- First-Boot Setup OR ParentAdmin Login Gate -->
+  <div id="auth-card" class="card" style="max-width:480px;margin:2rem auto;">
+    <h2 id="auth-title">Unlock OpenH2C Home Control Panel</h2>
+    <p id="auth-desc" class="sub">Sign in with your household ParentAdmin account to configure firewall services, family isolation, USB drives, and VPN uplink.</p>
+    <div id="bootstrap-fields" class="hidden">
+      <label>Display Name (Initial Household Admin)</label>
+      <input id="boot-display" type="text" placeholder="Ryan (Household Admin)">
+    </div>
+    <label>ParentAdmin Username</label>
+    <input id="auth-user" class="mono" type="text" placeholder="ryan">
+    <label>Admin App Password</label>
+    <input id="auth-pass" type="password" placeholder="Enter strong password">
+    <button class="btn" style="width:100%;" onclick="submitAuth()">Continue</button>
+  </div>
+
+  <!-- Authenticated Control Panel -->
+  <div id="main-panel" class="hidden">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('vpn', this)">1. Overview &amp; VPN Uplink</button>
+      <button class="tab-btn" onclick="showTab('firewall', this)">2. Default-Deny Firewall &amp; RDP</button>
+      <button class="tab-btn" onclick="showTab('family', this)">3. Family Accounts &amp; 1-Tap Setup</button>
+      <button class="tab-btn" onclick="showTab('usb', this)">4. USB Add-On Drives &amp; Snapshots</button>
+      <button class="tab-btn" onclick="showTab('db', this)">5. Vault DBs, Shares &amp; Audit Log</button>
+      <button class="tab-btn" onclick="showTab('recovery', this)">6. Key Recovery, Mail Relay &amp; Kernel</button>
+    </div>
+
+    <!-- TAB 1: OVERVIEW & ADAPTIVE VPN UPLINK -->
+    <div id="tab-vpn" class="tab-pane">
+      <div class="grid">
+        <div class="card">
+          <h2>Home Cloud Identity &amp; Zero-Knowledge Privacy</h2>
+          <p class="sub">Your cleartext <code id="ov-domain">#my-home</code> stays strictly private on this device.</p>
+          <table>
+            <tr><th>Self-Certifying VlanId</th><td><code id="ov-vlan" style="word-break:break-all;font-size:0.74rem;"></code></td></tr>
+            <tr><th>Local LAN Hairpin IP</th><td><code id="ov-lan-ip"></code> (1&ndash;10 Gbps local wire speed)</td></tr>
+            <tr><th>Cloud VLAN Gateway IP</th><td><code id="ov-vlan-ip"></code></td></tr>
+            <tr><th>Local Service Domains</th><td><code>s3.home.arpa</code>, <code>files.home.arpa</code>, <code>nfs.home.arpa</code>, <code>db.home.arpa</code>, <code>mail.home.arpa</code>, <code>rdp.home.arpa</code></td></tr>
+            <tr><th>Global CA MITM-Proof Domain</th><td><code id="ov-global-s3" style="word-break:break-all;font-size:0.74rem;"></code></td></tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <h2>VPN Provider Cloud VLAN Connection</h2>
+            <span id="vpn-mode-badge" class="badge"></span>
+          </div>
+          <p id="vpn-mode-desc" class="sub"></p>
+
+          <!-- Built-In Router Read-Only NVRAM View -->
+          <div id="vpn-router-readonly" class="hidden">
+            <table>
+              <tr><th>OEM Router Hardware</th><td id="ro-oem"></td></tr>
+              <tr><th>Tunnel State</th><td><strong id="ro-state"></strong></td></tr>
+              <tr><th>Protocol &amp; Interface</th><td id="ro-proto"></td></tr>
+              <tr><th>VPN Provider &amp; Server</th><td id="ro-server"></td></tr>
+              <tr><th>Traffic (RX / TX)</th><td id="ro-bytes"></td></tr>
+            </table>
+            <div style="margin-top:0.9rem;">
+              <a id="ro-router-link" href="https://10.0.0.1" target="_blank" rel="noopener" style="color:var(--accent);font-size:0.84rem;font-weight:600;">Open Mainboard Router WAN / NVRAM Settings &nearr;</a>
+            </div>
+          </div>
+
+          <!-- Home-Lab Self-Managed Editable Form -->
+          <div id="vpn-homelab-form" class="hidden">
+            <div class="grid" style="grid-template-columns:1fr 1fr;">
+              <div>
+                <label>Accredited Provider ID</label>
+                <input id="hl-provider" class="mono" type="text">
+              </div>
+              <div>
+                <label>Transport Protocol</label>
+                <select id="hl-transport">
+                  <option value="WireGuard">WireGuard</option>
+                  <option value="IpsecIkev2">IPsec (IKEv2 / strongSwan)</option>
+                  <option value="OpenVpn">OpenVPN</option>
+                </select>
+              </div>
+              <div>
+                <label>VPN POP Server Host / IP</label>
+                <input id="hl-host" class="mono" type="text">
+              </div>
+              <div>
+                <label>Server Port</label>
+                <input id="hl-port" class="mono" type="number">
+              </div>
+              <div>
+                <label>Provider h2c-advd URL</label>
+                <input id="hl-advd" class="mono" type="text">
+              </div>
+              <div>
+                <label>OS Tunnel Interface</label>
+                <input id="hl-iface" class="mono" type="text" placeholder="wg0">
+              </div>
+            </div>
+            <label>Server Public Key / Remote Identity</label>
+            <input id="hl-srv-id" class="mono" type="text">
+            <button class="btn" onclick="saveHomelabVpn()">Save Home-Lab VPN Server &amp; Generate Config</button>
+            <pre id="hl-generated-cfg" style="margin-top:0.75rem;"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: DEFAULT-DENY FIREWALL & OPT-IN RDP -->
+    <div id="tab-firewall" class="tab-pane hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Native Default-Deny Feature Firewall</h2>
+          <p class="sub">Unused features stay completely closed at the socket, Unicast DNS-SD, Cloud VLAN POP, and Linux kernel <code>nftables</code> layers.</p>
+          <div id="fw-feature-badges" style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-bottom:1rem;"></div>
+
+          <h3>Opt-In Object Storage &amp; Plain-IP NFSv3</h3>
+          <div class="grid" style="grid-template-columns:1fr 1fr;">
+            <div>
+              <label>Target Namespace</label>
+              <select id="fw-st-ns"><option value="family">Global `family` Shared Namespace</option><option value="self">My Private Member Namespace</option></select>
+            </div>
+            <div>
+              <label>Protocols to Open</label>
+              <select id="fw-st-proto">
+                <option value="all">S3 + WebDAV + Plain-IP NFSv3</option>
+                <option value="s3_dav">S3 + WebDAV Only (Keep NFS Port 2049 Closed)</option>
+                <option value="revoke">Revoke &amp; Close Firewall</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn" onclick="applyStorageFirewall()">Apply Signed ObjectStorageOptInGrant</button>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:1rem 0;">
+          <h3>Toggle Mail Vault (<code>.eml</code>/IMAP) &amp; Buddy Backup</h3>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+            <button class="btn btn-secondary" onclick="toggleSimpleService('mail', true)">Enable Mail Vault</button>
+            <button class="btn btn-secondary" onclick="toggleSimpleService('mail', false)">Close Mail Vault</button>
+            <button class="btn btn-secondary" onclick="toggleSimpleService('buddy', true)">Enable Buddy Backup</button>
+            <button class="btn btn-secondary" onclick="toggleSimpleService('buddy', false)">Close Buddy Backup</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Opt-In Remote Desktop Broker (<code>rdp.home.arpa:3389</code>)</h2>
+          <p class="sub">TCP/UDP 3389 is blocked by default. Grant temporary remote control and kill live sessions in 1 click.</p>
+          <div class="grid" style="grid-template-columns:1fr 1fr;">
+            <div>
+              <label>Device Slug</label>
+              <input id="rdp-dev" class="mono" type="text" placeholder="living-room-pc">
+            </div>
+            <div>
+              <label>LAN / VLAN Target (IP:3389)</label>
+              <input id="rdp-addr" class="mono" type="text" placeholder="192.168.1.45:3389">
+            </div>
+            <div>
+              <label>Allowed Controller Members (comma)</label>
+              <input id="rdp-ctrl" class="mono" type="text" placeholder="ryan,family">
+            </div>
+            <div>
+              <label>Mode &amp; Window</label>
+              <select id="rdp-mode">
+                <option value="FullControl:30">Full Control (30 mins)</option>
+                <option value="ViewOnly:30">View-Only Tech Support (30 mins)</option>
+                <option value="FullControl:1440">Full Control (24 hours)</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn" onclick="enableRdpOptIn()">Sign &amp; Open Opt-In RDP Session</button>
+          <div id="rdp-active-list" style="margin-top:0.9rem;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Compiled Linux Kernel <code>nftables</code> Firewall Policy (Auto-Drops Unused Features)</h3>
+        <pre id="fw-nftables"></pre>
+      </div>
+    </div>
+
+    <!-- TAB 3: FAMILY MEMBERS & 1-TAP ONBOARDING -->
+    <div id="tab-family" class="tab-pane hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Enroll Household Family Member</h2>
+          <p class="sub">Each member gets isolated <code>users/&lt;id&gt;/</code> files, private vault encryption keys, and access to the global <code>family</code> namespace.</p>
+          <label>Member Username (e.g. alice, leo)</label>
+          <input id="fm-id" class="mono" type="text" placeholder="alice">
+          <label>Display Name</label>
+          <input id="fm-name" type="text" placeholder="Alice">
+          <label>Household Role</label>
+          <select id="fm-role">
+            <option value="AdultMember">AdultMember (Private Space + Full Global Family RW)</option>
+            <option value="ParentAdmin">ParentAdmin (Admin + Private Space + Global Family RW)</option>
+            <option value="ChildMember">ChildMember (Private Space + Family Photos/Docs Scoped)</option>
+            <option value="Guest">Guest (Read-Only Family Photos/Downloads)</option>
+          </select>
+          <label>App Password (for WebDAV, IMAP Mail &amp; 1-Tap Profile)</label>
+          <input id="fm-pass" type="password" placeholder="Leave blank to auto-generate">
+          <button class="btn" onclick="enrollMember()">Create Isolated Family Account</button>
+        </div>
+
+        <div class="card">
+          <h2>Enrolled Household Accounts &amp; 1-Tap Profiles</h2>
+          <p class="sub">Download 1-tap iOS/macOS <code>.mobileconfig</code> or Android/PC S3+NFS+IMAP bundles.</p>
+          <table id="fm-table">
+            <thead><tr><th>Member</th><th>Role</th><th>NFS UID</th><th>S3 Access Key</th><th>1-Tap Config</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: USB ADD-ON STORAGE & RANSOMWARE SNAPSHOTS -->
+    <div id="tab-usb" class="tab-pane hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Attach USB Add-On Storage / Backup Drive</h2>
+          <p class="sub">Extend internal router/PC disk capacity across unified S3/WebDAV/NFS or mirror offline backups.</p>
+          <label>Volume ID</label>
+          <input id="usb-id" class="mono" type="text" placeholder="usb-ssd-4tb">
+          <label>Friendly Label</label>
+          <input id="usb-label" type="text" placeholder="4TB Samsung T9 USB SSD">
+          <label>Mount Path on Router / Host</label>
+          <input id="usb-path" class="mono" type="text" placeholder="/mnt/usb1">
+          <label>USB Drive Role</label>
+          <select id="usb-role">
+            <option value="ExtensionAndBackup">Main Drive Extension + Snapshot Backup Target</option>
+            <option value="StorageExtension">Main Drive Storage Extension Only</option>
+            <option value="BackupTarget">Dedicated Offline Backup Drive Only</option>
+          </select>
+          <label>Pinned Collections (optional comma list, e.g. <code>photos,downloads</code>)</label>
+          <input id="usb-pins" class="mono" type="text" placeholder="photos,downloads">
+          <button class="btn" onclick="attachUsb()">Attach USB Drive</button>
+          <div id="usb-candidates" style="margin-top:0.8rem;font-size:0.78rem;color:var(--muted);"></div>
+        </div>
+
+        <div class="card">
+          <h2>Attached USB Volumes &amp; Ransomware-Proof Snapshots</h2>
+          <div id="usb-list" style="margin-bottom:1rem;"></div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:0.8rem 0;">
+          <div class="row" style="margin-bottom:0.6rem;">
+            <input id="snap-label" type="text" placeholder="Snapshot label (e.g. before-tax-filing)" style="margin:0;flex:1;">
+            <button class="btn" onclick="takeSnapshot()">Create BLAKE3 Snapshot</button>
+          </div>
+          <div id="snap-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: ISOLATED SQLITE DBS, SHARE LINKS & AUDIT LOG -->
+    <div id="tab-db" class="tab-pane hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Opt-In Isolated SQLite Database &amp; Capability Token</h2>
+          <p class="sub">Activate a personal vault (<code>member:ryan:vault_cards</code>) or corporate schema sandbox (<code>corp:ryan:acme_app</code>).</p>
+          <label>Isolated Database Scope</label>
+          <input id="db-scope" class="mono" type="text" placeholder="member:ryan:vault_cards">
+          <label>Grantee Label (recorded in BLAKE3 audit log)</label>
+          <input id="db-grantee" class="mono" type="text" placeholder="iphone-wallet-app">
+          <label>Permission Profile</label>
+          <select id="db-profile">
+            <option value="vault_full">Personal Vault (Migrate + RW + Unseal Encrypted Fields)</option>
+            <option value="corp_migrate">Corporate Schema Sandbox (Migrate + RW, No Vault Unseal)</option>
+            <option value="checkout_60s">60-Second Ephemeral Vault Read Lease</option>
+          </select>
+          <button class="btn" onclick="optInAndMintDbToken()">Sign DatabaseOptInGrant &amp; Mint Token</button>
+          <pre id="db-minted-out" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Quota-Free Cross-Ecosystem Share Link</h2>
+          <p class="sub">Share a folder across iPhone, Android, macOS, Windows, and Linux with zero cloud accounts.</p>
+          <label>Bucket (e.g. <code>family-photos</code> or <code>documents</code>)</label>
+          <input id="sh-bucket" class="mono" type="text" placeholder="family-photos">
+          <label>Folder / File Prefix</label>
+          <input id="sh-prefix" class="mono" type="text" placeholder="2026/">
+          <button class="btn" onclick="mintShareLink()">Generate Signed Share Link</button>
+          <pre id="sh-minted-out" class="hidden"></pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Local Hash-Chained <code>BLAKE3</code> Security Audit Ledger</h2>
+        <table id="audit-table">
+          <thead><tr><th>#</th><th>Actor</th><th>Category</th><th>Target</th><th>Action</th><th>Result</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 6: ZERO-KNOWLEDGE KEY RECOVERY, MAIL RELAY & KERNEL NFTABLES -->
+    <div id="tab-recovery" class="tab-pane hidden">
+      <div class="grid">
+        <div class="card">
+          <h2>Zero-Knowledge Shamir Key Recovery (<code>GF(2^8)</code>)</h2>
+          <p class="sub">Because OpenH2C never holds a backdoor to your <code>#domain</code>, split your home's post-quantum <code>RootIdentity</code> into <em>K-of-N</em> recovery shares for family members or trusted Buddy-Backup peers.</p>
+          <div class="grid" style="grid-template-columns:1fr 1fr;">
+            <div>
+              <label>Required Threshold (K)</label>
+              <input id="sh-k" class="mono" type="number" value="2" min="2" max="10">
+            </div>
+            <div>
+              <label>Total Shares Minted (N)</label>
+              <input id="sh-n" class="mono" type="number" value="3" min="2" max="10">
+            </div>
+          </div>
+          <button class="btn" onclick="generateShamirShares()">Split Home Root Key into K-of-N Shares</button>
+          <pre id="shamir-shares-out" class="hidden"></pre>
+
+          <hr style="border:none;border-top:1px solid var(--border);margin:1rem 0;">
+          <h3>Verify Shamir Share Reconstruction</h3>
+          <label>Paste at least K <code>h2c-share1-...</code> shares (one per line)</label>
+          <textarea id="shamir-verify-in" class="mono" rows="3" placeholder="h2c-share1-..."></textarea>
+          <button class="btn btn-secondary" onclick="verifyShamirShares()">Test Reconstruction (Dry-Run Verify)</button>
+          <pre id="shamir-verify-out" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Inbound Cloud VLAN MX &amp; Outbound ESMTP Relay</h2>
+          <p class="sub">Receive internet email without opening residential TCP port 25 (via your VPN POP's MX tunnel) and send outbound mail over ESMTP (<code>:9587</code>).</p>
+          <label>Cloud VLAN Inbound MX Relay Token (<code>X-H2C-Mx-Relay-Token</code>)</label>
+          <input id="mr-token" class="mono" type="text">
+          <label>Custom Household Email Domain (Optional, e.g. <code>smithfamily.org</code>)</label>
+          <input id="mr-domain" class="mono" type="text" placeholder="mail.home.arpa">
+          <label>Outbound ESMTP Smart-Host (Optional, e.g. <code>10.200.42.254:2525</code>)</label>
+          <input id="mr-smarthost" class="mono" type="text" placeholder="Leave blank for local outbox queue">
+          <div class="grid" style="grid-template-columns:1fr 1fr;">
+            <div>
+              <label>Smart-Host Username</label>
+              <input id="mr-user" class="mono" type="text">
+            </div>
+            <div>
+              <label>Smart-Host Password</label>
+              <input id="mr-pass" type="password">
+            </div>
+          </div>
+          <button class="btn" onclick="saveMailRelay()">Save &amp; Seal Mail Relay Settings</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div>
+            <h2>Live Linux Kernel <code>nftables</code> Netfilter Enforcement</h2>
+            <p class="sub" style="margin-bottom:0;">Validate (<code>nft -c</code>) or push <code>table inet h2c_home_firewall</code> directly into the Linux kernel (requires <code>CAP_NET_ADMIN</code>).</p>
+          </div>
+          <div style="display:flex;gap:0.5rem;">
+            <button class="btn btn-secondary" onclick="applyKernelNft(true)">Dry-Run Check (<code>nft -c</code>)</button>
+            <button class="btn" onclick="applyKernelNft(false)">Apply Live to Linux Kernel</button>
+          </div>
+        </div>
+        <pre id="nft-apply-out" class="hidden"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let panelAuthHeader = sessionStorage.getItem('h2c_panel_auth') || '';
+let needsBootstrap = false;
+let latestOverview = null;
+
+function notify(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = isErr ? 'toast err' : 'toast';
+  setTimeout(() => { el.className = 'toast hidden'; }, 6000);
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
+  if (panelAuthHeader) headers['Authorization'] = panelAuthHeader;
+  if (opts.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(opts.json);
+  }
+  const resp = await fetch(path, Object.assign({}, opts, { headers }));
+  const text = await resp.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (!resp.ok) throw new Error((data && data.message) || ('HTTP ' + resp.status));
+  return data;
+}
+
+async function initPanel() {
+  const boot = await api('/api/panel/bootstrap-status');
+  needsBootstrap = boot.needs_bootstrap;
+  document.getElementById('hdr-domain').textContent = boot.home_domain + ' (Blinded Commitment: ' + boot.domain_commitment.slice(0, 16) + '...)';
+  document.getElementById('hdr-platform').textContent = boot.vpn_editable ? 'Home-Lab Mode' : 'Built-In Router Mode';
+
+  if (needsBootstrap) {
+    document.getElementById('auth-title').textContent = 'First-Boot Setup: Initialize Home Admin';
+    document.getElementById('auth-desc').textContent = 'Welcome to your new OpenH2C router / home server! Create your first ParentAdmin account to begin.';
+    document.getElementById('bootstrap-fields').classList.remove('hidden');
+    return;
+  }
+  if (panelAuthHeader) {
+    try {
+      await refreshOverview();
+      document.getElementById('auth-card').classList.add('hidden');
+      document.getElementById('main-panel').classList.remove('hidden');
+      document.getElementById('btn-logout').classList.remove('hidden');
+    } catch {
+      logoutPanel();
+    }
+  }
+}
+
+async function submitAuth() {
+  const user = document.getElementById('auth-user').value.trim();
+  const pass = document.getElementById('auth-pass').value;
+  if (!user || !pass) return notify('Username and password are required.', true);
+
+  try {
+    if (needsBootstrap) {
+      const display = document.getElementById('boot-display').value.trim() || user;
+      await api('/api/panel/bootstrap', {
+        method: 'POST',
+        json: { member_id: user, display_name: display, app_password: pass }
+      });
+      needsBootstrap = false;
+    }
+    panelAuthHeader = 'Basic ' + btoa(user + ':' + pass);
+    sessionStorage.setItem('h2c_panel_auth', panelAuthHeader);
+    await refreshOverview();
+    document.getElementById('auth-card').classList.add('hidden');
+    document.getElementById('main-panel').classList.remove('hidden');
+    document.getElementById('btn-logout').classList.remove('hidden');
+    notify('Control panel unlocked.');
+  } catch (e) {
+    panelAuthHeader = '';
+    notify(e.message, true);
+  }
+}
+
+function logoutPanel() {
+  panelAuthHeader = '';
+  sessionStorage.removeItem('h2c_panel_auth');
+  document.getElementById('main-panel').classList.add('hidden');
+  document.getElementById('btn-logout').classList.add('hidden');
+  document.getElementById('auth-card').classList.remove('hidden');
+}
+
+async function refreshOverview() {
+  const ov = await api('/api/panel/overview');
+  latestOverview = ov;
+
+  document.getElementById('ov-domain').textContent = ov.home_domain;
+  document.getElementById('ov-vlan').textContent = ov.vlan_id;
+  document.getElementById('ov-lan-ip').textContent = ov.lan_ipv4;
+  document.getElementById('ov-vlan-ip').textContent = ov.cloud_vlan_ipv4 + ' / ' + ov.cloud_vlan_ipv6;
+  document.getElementById('ov-global-s3').textContent = ov.endpoints.s3_global_ca;
+
+  // VPN Uplink Rendering (Router NVRAM Read-Only vs Home-Lab Editable)
+  const v = ov.vpn_uplink;
+  document.getElementById('hdr-vpn').textContent = 'VPN: ' + v.tunnel_state + ' (' + v.config.transport + ')';
+  document.getElementById('vpn-mode-badge').textContent = v.editable_in_panel ? 'Editable (Home-Lab)' : 'Read-Only (Router NVRAM)';
+  document.getElementById('vpn-mode-desc').textContent = v.mode_label;
+
+  if (!v.editable_in_panel) {
+    document.getElementById('vpn-router-readonly').classList.remove('hidden');
+    document.getElementById('vpn-homelab-form').classList.add('hidden');
+    document.getElementById('ro-oem').textContent = (v.oem_vendor || 'OEM') + ' ' + (v.oem_model || 'Router');
+    document.getElementById('ro-state').textContent = v.tunnel_state;
+    document.getElementById('ro-proto').textContent = v.config.transport + ' on ' + v.config.interface_name;
+    document.getElementById('ro-server').textContent = v.config.provider_id + ' (' + v.config.server_host + ':' + v.config.server_port + ')';
+    document.getElementById('ro-bytes').textContent = v.rx_bytes + ' B RX / ' + v.tx_bytes + ' B TX';
+    if (v.oem_router_ui_url) document.getElementById('ro-router-link').href = v.oem_router_ui_url;
+  } else {
+    document.getElementById('vpn-router-readonly').classList.add('hidden');
+    document.getElementById('vpn-homelab-form').classList.remove('hidden');
+    document.getElementById('hl-provider').value = v.config.provider_id;
+    document.getElementById('hl-transport').value = v.config.transport;
+    document.getElementById('hl-host').value = v.config.server_host;
+    document.getElementById('hl-port').value = v.config.server_port;
+    document.getElementById('hl-advd').value = v.config.advd_url;
+    document.getElementById('hl-iface').value = v.config.interface_name;
+    document.getElementById('hl-srv-id').value = v.config.server_public_identity;
+    document.getElementById('hl-generated-cfg').textContent = v.generated_native_client_config || '';
+  }
+
+  // Firewall Status & nftables
+  const fwBox = document.getElementById('fw-feature-badges');
+  fwBox.innerHTML = '';
+  ov.firewall.active_features.forEach(f => {
+    const s = document.createElement('span');
+    s.className = 'badge';
+    s.textContent = 'OPEN: ' + f;
+    fwBox.appendChild(s);
+  });
+  ov.firewall.blocked_unused_features.forEach(f => {
+    const s = document.createElement('span');
+    s.className = 'badge badge-danger';
+    s.textContent = 'FIREWALL BLOCKED: ' + f;
+    fwBox.appendChild(s);
+  });
+  document.getElementById('fw-nftables').textContent = ov.nftables_ruleset;
+
+  // Active RDP Sessions
+  const rdpBox = document.getElementById('rdp-active-list');
+  if (!ov.active_rdp_sessions.length) {
+    rdpBox.innerHTML = '<div style="font-size:0.8rem;color:var(--muted);">No devices opted into RDP (TCP/UDP 3389 closed).</div>';
+  } else {
+    rdpBox.innerHTML = ov.active_rdp_sessions.map(s =>
+      `<div class="row" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;margin-top:0.4rem;font-size:0.8rem;">
+         <span><strong>${s.device_id}</strong> (${s.target_rdp_addr}) &rarr; allowed: <code>${s.allowed_controllers.join(',')}</code></span>
+         <button class="btn btn-danger" onclick="killRdp('${s.device_id}')">Kill RDP Now</button>
+       </div>`
+    ).join('');
+  }
+
+  // Family Members Table
+  const fmBody = document.querySelector('#fm-table tbody');
+  fmBody.innerHTML = ov.family_members.map(m =>
+    `<tr>
+       <td><strong>${m.display_name}</strong><br><code>${m.member_id}</code></td>
+       <td><span class="badge">${m.role}</span></td>
+       <td><code>${m.nfs_uid}</code></td>
+       <td><code style="font-size:0.73rem;">${m.s3_access_key}</code></td>
+       <td><button class="btn btn-secondary" onclick="downloadMemberProfile('${m.member_id}')">.mobileconfig</button></td>
+     </tr>`
+  ).join('');
+
+  // USB Volumes & Snapshots
+  const usbBox = document.getElementById('usb-list');
+  usbBox.innerHTML = ov.usb_volumes.length
+    ? ov.usb_volumes.map(u =>
+        `<div class="row" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;margin-bottom:0.4rem;font-size:0.8rem;">
+           <span><strong>${u.label}</strong> (<code>${u.volume_id}</code> @ <code>${u.mount_path}</code>) &middot; ${u.role} &middot; ${u.online ? 'ONLINE' : 'EJECTED'}</span>
+           ${u.online ? `<button class="btn btn-secondary" onclick="ejectUsb('${u.volume_id}')">Safe Eject</button>` : ''}
+         </div>`
+      ).join('')
+    : '<div style="font-size:0.8rem;color:var(--muted);">No external USB add-on drives attached yet.</div>';
+
+  const snapBox = document.getElementById('snap-list');
+  snapBox.innerHTML = ov.snapshots.map(s =>
+    `<div class="row" style="padding:0.5rem;border:1px solid var(--border);border-radius:8px;margin-top:0.4rem;font-size:0.79rem;">
+       <span><strong>${s.label}</strong> (<code>${s.snapshot_id}</code> &middot; ${s.files.length} files)</span>
+       <div style="display:flex;gap:0.4rem;">
+         ${ov.usb_volumes.filter(u => u.online && u.role !== 'StorageExtension').map(u =>
+           `<button class="btn btn-secondary" onclick="syncUsbBackup('${u.volume_id}','${s.snapshot_id}')">Backup &rarr; ${u.volume_id}</button>`
+         ).join('')}
+         <button class="btn btn-secondary" onclick="restoreSnap('${s.snapshot_id}')">Root Restore</button>
+       </div>
+     </div>`
+  ).join('');
+
+  // Audit Log
+  const audBody = document.querySelector('#audit-table tbody');
+  audBody.innerHTML = ov.recent_audit.slice(-12).reverse().map(a =>
+    `<tr>
+       <td><code>${a.index}</code></td>
+       <td><code>${a.actor}</code></td>
+       <td>${a.category}</td>
+       <td><code>${a.target}</code></td>
+       <td><code>${a.action}</code></td>
+       <td><span class="badge ${a.allowed ? '' : 'badge-danger'}">${a.allowed ? 'ALLOW' : 'BLOCKED'}</span></td>
+     </tr>`
+  ).join('');
+
+  if (ov.mail_relay) {
+    document.getElementById('mr-token').value = ov.mail_relay.mx_relay_token_hex || '';
+    document.getElementById('mr-domain').value = ov.mail_relay.custom_mail_domain || '';
+    document.getElementById('mr-smarthost').value = ov.mail_relay.outbound_smarthost_addr || '';
+    document.getElementById('mr-user').value = ov.mail_relay.outbound_smarthost_user || '';
+    document.getElementById('mr-pass').value = ov.mail_relay.outbound_smarthost_password || '';
+  }
+}
+
+async function saveHomelabVpn() {
+  try {
+    await api('/api/panel/vpn', {
+      method: 'PUT',
+      json: {
+        provider_id: document.getElementById('hl-provider').value.trim(),
+        advd_url: document.getElementById('hl-advd').value.trim(),
+        transport: document.getElementById('hl-transport').value,
+        server_host: document.getElementById('hl-host').value.trim(),
+        server_port: Number(document.getElementById('hl-port').value),
+        interface_name: document.getElementById('hl-iface').value.trim() || 'wg0',
+        server_public_identity: document.getElementById('hl-srv-id').value.trim(),
+        client_identity: 'home-gateway@homelab',
+        auto_connect_on_boot: true
+      }
+    });
+    await refreshOverview();
+    notify('Saved Home-Lab VPN server settings and updated native tunnel configuration.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function applyStorageFirewall() {
+  try {
+    const scope = document.getElementById('fw-st-ns').value;
+    const proto = document.getElementById('fw-st-proto').value;
+    await api('/api/panel/firewall/storage-toggle', {
+      method: 'POST',
+      json: {
+        family_global: scope === 'family',
+        revoke: proto === 'revoke',
+        enable_s3: proto !== 'revoke',
+        enable_webdav: proto !== 'revoke',
+        enable_nfs: proto === 'all'
+      }
+    });
+    await refreshOverview();
+    notify('Updated Object Storage & NFSv3 firewall policy.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function toggleSimpleService(service, enabled) {
+  try {
+    await api('/api/panel/firewall/service-toggle', {
+      method: 'POST',
+      json: { service, enabled }
+    });
+    await refreshOverview();
+    notify(`Firewall updated: ${service} = ${enabled ? 'OPEN' : 'BLOCKED'}.`);
+  } catch (e) { notify(e.message, true); }
+}
+
+async function enableRdpOptIn() {
+  try {
+    const [mode, mins] = document.getElementById('rdp-mode').value.split(':');
+    const ctrls = document.getElementById('rdp-ctrl').value.split(',').map(s => s.trim()).filter(Boolean);
+    await api('/api/panel/rdp/opt-in', {
+      method: 'POST',
+      json: {
+        device_id: document.getElementById('rdp-dev').value.trim(),
+        target_rdp_addr: document.getElementById('rdp-addr').value.trim(),
+        allowed_controllers: ctrls,
+        mode,
+        ttl_minutes: Number(mins)
+      }
+    });
+    await refreshOverview();
+    notify('Opt-In RDP session opened.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function killRdp(dev) {
+  try {
+    await api('/api/panel/rdp/opt-in/' + encodeURIComponent(dev), { method: 'DELETE' });
+    await refreshOverview();
+    notify('Revoked RDP opt-in and terminated active remote desktop connections.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function enrollMember() {
+  try {
+    const pw = document.getElementById('fm-pass').value;
+    const res = await api('/api/panel/family/members', {
+      method: 'POST',
+      json: {
+        member_id: document.getElementById('fm-id').value.trim(),
+        display_name: document.getElementById('fm-name').value.trim(),
+        role: document.getElementById('fm-role').value,
+        app_password: pw || null
+      }
+    });
+    await refreshOverview();
+    notify(`Enrolled ${res.member_id} (App Password: ${res.generated_app_password}).`);
+  } catch (e) { notify(e.message, true); }
+}
+
+async function downloadMemberProfile(memberId) {
+  try {
+    const xml = await fetch('/api/panel/family/members/' + encodeURIComponent(memberId) + '/mobileconfig', {
+      headers: { 'Authorization': panelAuthHeader }
+    }).then(r => r.text());
+    const blob = new Blob([xml], { type: 'application/x-apple-aspen-config' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `openh2c-${memberId}.mobileconfig`;
+    a.click();
+  } catch (e) { notify(e.message, true); }
+}
+
+async function attachUsb() {
+  try {
+    const pins = document.getElementById('usb-pins').value.split(',').map(s => s.trim()).filter(Boolean);
+    await api('/api/panel/usb/attach', {
+      method: 'POST',
+      json: {
+        volume_id: document.getElementById('usb-id').value.trim(),
+        label: document.getElementById('usb-label').value.trim(),
+        mount_path: document.getElementById('usb-path').value.trim(),
+        role: document.getElementById('usb-role').value,
+        pinned_collections: pins,
+        quota_bytes: null
+      }
+    });
+    await refreshOverview();
+    notify('Attached USB volume.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function ejectUsb(id) {
+  try {
+    await api('/api/panel/usb/' + encodeURIComponent(id) + '/detach', { method: 'POST' });
+    await refreshOverview();
+    notify('USB volume synced and safely detached.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function takeSnapshot() {
+  try {
+    const label = document.getElementById('snap-label').value.trim() || 'manual-panel-snapshot';
+    await api('/api/panel/snapshots', { method: 'POST', json: { label } });
+    await refreshOverview();
+    notify('Created immutable BLAKE3 snapshot.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function syncUsbBackup(volId, snapId) {
+  try {
+    const rep = await api(`/api/panel/usb/${encodeURIComponent(volId)}/backup/${encodeURIComponent(snapId)}`, { method: 'POST' });
+    notify(`Backed up ${rep.files_copied} files & ${rep.sqlite_databases_copied} SQLite DBs to USB (${volId}).`);
+  } catch (e) { notify(e.message, true); }
+}
+
+async function restoreSnap(snapId) {
+  try {
+    const res = await api(`/api/panel/snapshots/${encodeURIComponent(snapId)}/restore`, { method: 'POST' });
+    notify(`Root-verified snapshot restore completed (${res.restored_files} files).`);
+  } catch (e) { notify(e.message, true); }
+}
+
+async function optInAndMintDbToken() {
+  try {
+    const res = await api('/api/panel/tokens/db', {
+      method: 'POST',
+      json: {
+        db_scope: document.getElementById('db-scope').value.trim(),
+        grantee_id: document.getElementById('db-grantee').value.trim(),
+        profile: document.getElementById('db-profile').value
+      }
+    });
+    const out = document.getElementById('db-minted-out');
+    out.classList.remove('hidden');
+    out.textContent = 'X-H2C-Db-Token: ' + res.token;
+    await refreshOverview();
+    notify('Opened isolated database on firewall and minted capability token.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function mintShareLink() {
+  try {
+    const res = await api('/api/panel/tokens/share', {
+      method: 'POST',
+      json: {
+        bucket: document.getElementById('sh-bucket').value.trim(),
+        prefix: document.getElementById('sh-prefix').value.trim()
+      }
+    });
+    const out = document.getElementById('sh-minted-out');
+    out.classList.remove('hidden');
+    out.textContent = res.share_url;
+    notify('Generated quota-free ShareCapabilityGrant URL.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function generateShamirShares() {
+  try {
+    const threshold = Number(document.getElementById('sh-k').value);
+    const total_shares = Number(document.getElementById('sh-n').value);
+    const res = await api('/api/panel/recovery/shamir-split', {
+      method: 'POST',
+      json: { threshold, total_shares }
+    });
+    const out = document.getElementById('shamir-shares-out');
+    out.classList.remove('hidden');
+    out.textContent = res.compact_shares.map((s, i) => `# Share ${i + 1} of ${res.total_shares} (Set ${res.set_id_hex}, need any ${res.threshold}):\n${s}`).join('\n\n');
+    await refreshOverview();
+    notify(`Minted ${res.threshold}-of-${res.total_shares} Shamir recovery shares. Store each offline!`);
+  } catch (e) { notify(e.message, true); }
+}
+
+async function verifyShamirShares() {
+  try {
+    const lines = document.getElementById('shamir-verify-in').value.split('\n').map(s => s.trim()).filter(Boolean);
+    const res = await api('/api/panel/recovery/shamir-verify', {
+      method: 'POST',
+      json: { shares: lines }
+    });
+    const out = document.getElementById('shamir-verify-out');
+    out.classList.remove('hidden');
+    out.textContent = `Verified VlanId: ${res.recovered_vlan_id}\nMatches Active Home Root: ${res.matches_active_home_root}`;
+    notify('Shamir shares reconstructed and verified cleanly!');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function saveMailRelay() {
+  try {
+    const dom = document.getElementById('mr-domain').value.trim();
+    const sh = document.getElementById('mr-smarthost').value.trim();
+    const usr = document.getElementById('mr-user').value.trim();
+    const pw = document.getElementById('mr-pass').value;
+    await api('/api/panel/mail-relay', {
+      method: 'PUT',
+      json: {
+        mx_relay_token_hex: document.getElementById('mr-token').value.trim(),
+        custom_mail_domain: dom || null,
+        outbound_smarthost_addr: sh || null,
+        outbound_smarthost_user: usr || null,
+        outbound_smarthost_password: pw || null
+      }
+    });
+    await refreshOverview();
+    notify('Saved and sealed mail relay settings to disk.');
+  } catch (e) { notify(e.message, true); }
+}
+
+async function applyKernelNft(dryRun) {
+  try {
+    const res = await api('/api/panel/firewall/apply-kernel', {
+      method: 'POST',
+      json: { dry_run: dryRun }
+    });
+    const out = document.getElementById('nft-apply-out');
+    out.classList.remove('hidden');
+    out.textContent = `Status: ${res.status_message}\nApplied to Kernel: ${res.applied_to_kernel}\n\n${res.ruleset}`;
+    notify(res.status_message, !res.applied_to_kernel && !dryRun);
+  } catch (e) { notify(e.message, true); }
+}
+
+initPanel();
+</script>
+</body>
+</html>

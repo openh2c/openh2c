@@ -1,0 +1,31 @@
+services:
+  h2c-homed:
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    container_name: openh2c-homed
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    environment:
+      H2C_HOME_DOMAIN: "${H2C_HOME_DOMAIN:-#my-home}"
+      H2C_PLATFORM_MODE: "homelab"
+      H2C_LAN_IPV4: "${H2C_LAN_IPV4:-192.168.1.10}"
+      H2C_LAN_CIDR: "${H2C_LAN_CIDR:-192.168.1.0/24}"
+    ports:
+      - "9801:9801"       # OpenH2C Admin Web Control Panel
+      - "9000:9000"       # Plain-IP Cloud VLAN h2c:// HTTP
+      - "9443:9443"       # Dual-CA TLS 1.3 https:// + post-quantum h2cs://
+      - "2049:2049"       # Plain-IP Cloud VLAN NFSv3 (default-deny gated)
+      - "3389:3389"       # Opt-In MS-RDPBCGR Remote Desktop Broker (default-deny gated)
+      - "9143:9143"       # Plain-IP Cloud VLAN IMAP4rev1 Mail Vault
+      - "9587:9587"       # Plain-IP Cloud VLAN ESMTP Mail Submission
+      - "5354:5354/udp"   # Unicast DNS-SD & LAN Hairpinning DNS
+      - "5354:5354/tcp"
+    volumes:
+      - h2c_keys:/etc/h2c
+      - h2c_data:/var/lib/h2c-homed
+
+volumes:
+  h2c_keys:
+  h2c_data:

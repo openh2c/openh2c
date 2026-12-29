@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <radialGradient id="bgRad" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#0B1426"/>
+      <stop offset="68%" stop-color="#050914"/>
+      <stop offset="100%" stop-color="#02050B"/>
+    </radialGradient>
+    <linearGradient id="hexRim" x1="88" y1="76" x2="424" y2="436" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="45%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="120" y1="90" x2="360" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="48%" stop-color="#0F172A" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="cardRim" x1="24" y1="16" x2="488" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.40"/>
+      <stop offset="50%" stop-color="#22D3EE" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.40"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian Squircle Base -->
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bgRad)"/>
+  <rect x="11" y="11" width="490" height="490" rx="109" stroke="url(#cardRim)" stroke-width="6"/>
+
+  <!-- Beveled Sapphire-Glass Hexagonal Home-Shield -->
+  <polygon points="256,64 414,156 414,356 256,448 98,356 98,156"
+           fill="url(#glassSheen)"
+           stroke="url(#hexRim)" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="256,92 390,170 390,342 256,420 122,342 122,170"
+           fill="none"
+           stroke="url(#hexRim)" stroke-width="5" stroke-linejoin="round" opacity="0.45"/>
+
+  <!-- Diagonal Glass Specular Reflection -->
+  <polygon points="256,74 344,125 144,378 106,352 106,160"
+           fill="#E0F2FE" opacity="0.045"/>
+
+  <!-- Straight Geometric Home-to-Cloud Uplink Traces -->
+  <g stroke="url(#hexRim)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="256" y1="92" x2="256" y2="236"/>
+    <polyline points="116,167 166,204 214,252"/>
+    <polyline points="396,167 346,204 298,252"/>
+  </g>
+
+  <!-- Woven Interlocking 3D # Lattice Mark -->
+  <g stroke="url(#hexRim)" stroke-width="22" stroke-linecap="round">
+    <!-- Top-left horizontal & top-left stub -->
+    <line x1="226" y1="208" x2="226" y2="228"/>
+    <line x1="184" y1="254" x2="262" y2="254"/>
+    <!-- Right vertical continuous + top-right stub -->
+    <line x1="286" y1="208" x2="286" y2="294"/>
+    <line x1="308" y1="254" x2="328" y2="254"/>
+    <!-- Bottom-right horizontal + bottom-right stub -->
+    <line x1="250" y1="316" x2="328" y2="316"/>
+    <line x1="286" y1="338" x2="286" y2="358"/>
+    <!-- Left vertical continuous + bottom-left stub -->
+    <line x1="226" y1="276" x2="226" y2="358"/>
+    <line x1="184" y1="316" x2="204" y2="316"/>
+  </g>
+
+  <!-- Roofline Vertex Cloud VLAN Routing Nodes -->
+  <circle cx="256" cy="80" r="14" fill="#061224" stroke="#5EEAD4" stroke-width="8"/>
+  <circle cx="256" cy="80" r="5" fill="#99F6E4"/>
+
+  <circle cx="110" cy="163" r="13" fill="#061224" stroke="#34D399" stroke-width="8"/>
+  <circle cx="110" cy="163" r="5" fill="#A7F3D0"/>
+
+  <circle cx="402" cy="163" r="13" fill="#061224" stroke="#60A5FA" stroke-width="8"/>
+  <circle cx="402" cy="163" r="5" fill="#BFDBFE"/>
+</svg>

@@ -1,0 +1,8 @@
+config h2c 'main'
+	option enabled '1'
+	option domain '#my-home'
+	option lan_ipv4 '10.0.0.1'
+	option lan_cidr '10.0.0.0/24'
+	option oem_router_ui_url 'https://10.0.0.1'
+	option root_key '/etc/h2c/h2c-home-root.key'
+	option data_dir '/overlay/h2c-data'

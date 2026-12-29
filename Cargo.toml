@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/h2c-core",
+    "crates/h2c-advd",
+    "crates/h2c-vpn-server",
+    "crates/h2c-openvpn-plugin",
+    "crates/h2c-homed",
+    "crates/h2c-admin",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["OpenH2C Foundation <maintainers@openh2c.org>"]
+homepage = "https://openh2c.org"
+repository = "https://github.com/openh2c/openh2c"
+rust-version = "1.89"
+keywords = ["vpn", "post-quantum", "wireguard", "networking", "cryptography"]
+
+[workspace.dependencies]
+h2c-core = { version = "0.1.0", path = "crates/h2c-core" }
+h2c-advd = { version = "0.1.0", path = "crates/h2c-advd" }
+h2c-vpn-server = { version = "0.1.0", path = "crates/h2c-vpn-server" }
+
+# Optimize third-party cryptographic dependencies (SLH-DSA, ML-DSA, ML-KEM, Curve448)
+# in dev/test builds while keeping workspace crates fast to compile and debuggable.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

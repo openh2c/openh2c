@@ -1,0 +1,23 @@
+name: OpenH2C CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  rust-workspace:
+    name: Rust Workspace Build, Test & Cargo Package Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check all targets with zero warnings
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo check --workspace --all-targets
+      - name: Run full Rust test suite
+        run: cargo test --workspace
+      - name: Verify crates.io packaging across all workspace crates
+        run: cargo package --workspace --no-verify --allow-dirty

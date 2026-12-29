@@ -1,0 +1,23 @@
+[Unit]
+Description=OpenH2C Multi-VPN Cloud VLAN POP Server Daemon (h2c-popd)
+Documentation=https://openh2c.org
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/h2c/h2c-popd.env
+ExecStart=/usr/local/bin/h2c-popd \
+  --pop-key /etc/h2c/pop.key \
+  --provider-id "${H2C_PROVIDER_ID}" \
+  --advd-url "${H2C_ADVD_URL}" \
+  --trunk-listen 0.0.0.0:51880 \
+  --ipc-socket /run/h2c/popd.sock
+RuntimeDirectory=h2c
+Restart=on-failure
+RestartSec=3s
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

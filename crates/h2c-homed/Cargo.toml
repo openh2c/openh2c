@@ -1,0 +1,52 @@
+[package]
+name = "h2c-homed"
+description = "OpenH2C 24/7 home PC and router personal cloud daemon (S3/NFS/WebDAV, SQLite vaults, IMAP mail, Opt-In RDP, USB pool, and :9801 web panel)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories = ["network-programming", "web-programming::http-server", "cryptography"]
+documentation = "https://docs.rs/h2c-homed"
+readme = "README.md"
+
+[[bin]]
+name = "h2c-homed"
+path = "src/main.rs"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }-v{ version }{ archive-suffix }"
+pkg-fmt = "tgz"
+
+[dependencies]
+h2c-core.workspace = true
+h2c-advd.workspace = true
+
+aws-lc-rs = { version = "1.20.0", default-features = false }
+axum = { version = "0.8.9", features = ["http2", "json"] }
+base64 = "0.23.1"
+blake3 = "1.8"
+clap = { version = "4.6", features = ["derive", "env"] }
+hex = "0.4"
+http-body-util = "0.1.5"
+hyper = { version = "1.13", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server-auto", "service"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-pki-types = "1.16.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_bytes = "0.11"
+serde_json = "1.0"
+sha2 = "0.10"
+subtle = "2.6"
+thiserror = "2.0"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "signal", "fs", "process"] }
+tokio-rustls = "0.26.6"
+tower = { version = "0.5.3", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+zeroize = { version = "1.8", features = ["derive"] }

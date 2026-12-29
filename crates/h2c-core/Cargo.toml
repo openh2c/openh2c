@@ -1,0 +1,43 @@
+[package]
+name = "h2c-core"
+description = "Hybrid post-quantum cryptography, zero-knowledge #domain commitments, Cloud VLAN addressing, and capability tokens for OpenH2C"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories = ["cryptography", "network-programming", "authentication"]
+documentation = "https://docs.rs/h2c-core"
+readme = "README.md"
+
+[dependencies]
+# Classical Curve448: Ed448 (RFC 8032) & X448 (RFC 7748) — ~224-bit security
+cx448 = { version = "0.2.0", features = ["alloc", "zeroize", "signature"] }
+
+# NIST Post-Quantum Standards (Category 5)
+fips203 = { version = "0.5.0", default-features = false, features = ["default-rng", "ml-kem-1024"] }
+fips204 = { version = "0.5.2", default-features = false, features = ["default-rng", "ml-dsa-87"] }
+fips205 = { version = "0.5.0", default-features = false, features = ["default-rng", "slh-dsa-shake-256f"] }
+
+# Symmetric Crypto, Hashing, TLS PKI Signing & Memory Hygiene
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
+blake3 = { version = "1.8", features = ["zeroize"] }
+chacha20poly1305 = { version = "0.11.0", features = ["alloc", "getrandom", "zeroize"] }
+getrandom = "0.3"
+sha2 = "0.10"
+subtle = "2.6"
+zeroize = { version = "1.8", features = ["derive"] }
+
+# Canonical CBOR Serialization & Error Handling
+base64 = "0.23.1"
+ciborium = "0.2.2"
+hex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_bytes = "0.11"
+thiserror = "2.0"
+
+[dev-dependencies]
+serde_json = "1.0"

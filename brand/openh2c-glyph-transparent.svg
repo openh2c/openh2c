@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="76 52 360 412" fill="none">
+  <defs>
+    <linearGradient id="hexGlyphRim" x1="88" y1="76" x2="424" y2="436" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="45%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="hexGlyphFill" x1="120" y1="90" x2="360" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <polygon points="256,64 414,156 414,356 256,448 98,356 98,156"
+           fill="url(#hexGlyphFill)"
+           stroke="url(#hexGlyphRim)" stroke-width="18" stroke-linejoin="round"/>
+  <g stroke="url(#hexGlyphRim)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="256" y1="92" x2="256" y2="236"/>
+    <polyline points="116,167 166,204 214,252"/>
+    <polyline points="396,167 346,204 298,252"/>
+  </g>
+  <g stroke="url(#hexGlyphRim)" stroke-width="22" stroke-linecap="round">
+    <line x1="226" y1="208" x2="226" y2="228"/>
+    <line x1="184" y1="254" x2="262" y2="254"/>
+    <line x1="286" y1="208" x2="286" y2="294"/>
+    <line x1="308" y1="254" x2="328" y2="254"/>
+    <line x1="250" y1="316" x2="328" y2="316"/>
+    <line x1="286" y1="338" x2="286" y2="358"/>
+    <line x1="226" y1="276" x2="226" y2="358"/>
+    <line x1="184" y1="316" x2="204" y2="316"/>
+  </g>
+  <circle cx="256" cy="80" r="14" fill="#061224" stroke="#5EEAD4" stroke-width="8"/>
+  <circle cx="110" cy="163" r="13" fill="#061224" stroke="#34D399" stroke-width="8"/>
+  <circle cx="402" cy="163" r="13" fill="#061224" stroke="#60A5FA" stroke-width="8"/>
+</svg>
