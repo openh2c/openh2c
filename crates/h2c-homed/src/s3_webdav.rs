@@ -57,6 +57,20 @@ pub async fn handle_s3_list_bucket(
             )
             .map_err(|e| HomeError::Forbidden(e.to_string()))?;
 
+        let objs = node
+        .storage
+        .list_objects_unchecked(&ns, &col, &prefix)
+        .await?;
+        return Ok(render_s3_list_xml(&bucket, &prefix, &objs));
+    }
+
+    // Commercial opaque API key (`Bearer h2c_ak_...` / `X-H2C-Api-Key`) or paired SigV4 (`AKIAH2C...`)
+    if let Some(comm) = resolve_commercial_caller(&node, "GET", uri.path(), raw_query, &headers, &[]).await? {
+        comm.enforce_storage(&bucket, &prefix, false)?;
+        let (ns, col) = resolve_s3_bucket_with_default_owner(&bucket, Some(&comm.owner_member_id))?;
+        node.firewall
+            .enforce_object_storage_opt_in(&ns, &col, StorageProtocolKind::S3)
+            .await?;
         let objs = node.storage.list_objects_unchecked(&ns, &col, &prefix).await?;
         return Ok(render_s3_list_xml(&bucket, &prefix, &objs));
     }
@@ -141,7 +155,64 @@ pub async fn handle_s3_object(
         };
     }
 
-    // 2. Authenticated Family Member (`AWS4-HMAC-SHA256` SigV4, Basic, or Bearer)
+    // 2. Commercial opaque API key (`Bearer h2c_ak_...` / `X-H2C-Api-Key`) or paired SigV4 (`AKIAH2C...`)
+    if let Some(comm) =
+        resolve_commercial_caller(&node, method.as_str(), uri.path(), raw_query, &headers, &body)
+            .await?
+    {
+        comm.enforce_storage(&bucket, &key, is_write)?;
+        let (ns, col) = resolve_s3_bucket_with_default_owner(&bucket, Some(&comm.owner_member_id))?;
+        node.firewall
+            .enforce_object_storage_opt_in(&ns, &col, StorageProtocolKind::S3)
+            .await?;
+        return match method {
+            Method::GET | Method::HEAD => {
+                let (meta, bytes) = node.storage.get_object_unchecked(&ns, &col, &key).await?;
+                let out_body = if method == Method::HEAD { Vec::new() } else { bytes };
+                Ok((
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, meta.content_type),
+                        (header::ETAG, format!("\"{}\"", meta.blake3_hex)),
+                    ],
+                    out_body,
+                )
+                    .into_response())
+            }
+            Method::PUT => {
+                let ct = headers
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok());
+                let meta = node
+                    .storage
+                    .put_object_unchecked(ns, &col, &key, &body, ct)
+                    .await?;
+                Ok((
+                    StatusCode::OK,
+                    [(header::ETAG, format!("\"{}\"", meta.blake3_hex))],
+                    Vec::<u8>::new(),
+                )
+                    .into_response())
+            }
+            Method::DELETE => {
+                node.storage
+                    .delete_object(
+                        &comm.owner_member_id,
+                        h2c_core::FamilyRole::ParentAdmin,
+                        &ns,
+                        &col,
+                        &key,
+                    )
+                    .await?;
+                Ok(StatusCode::NO_CONTENT.into_response())
+            }
+            _ => Err(HomeError::BadRequest(format!(
+                "unsupported S3 HTTP method {method}"
+            ))),
+        };
+    }
+
+    // 3. Authenticated Family Member (`AWS4-HMAC-SHA256` SigV4, Basic, or Bearer)
     let caller = node
         .accounts
         .authenticate_http_headers(method.as_str(), uri.path(), raw_query, &headers, &body)
@@ -473,4 +544,24 @@ fn render_webdav_multistatus(entries: &[(&str, bool, u64)]) -> String {
     }
     xml.push_str("</D:multistatus>");
     xml
+}
+
+async fn resolve_commercial_caller(
+    node: &HomeServerNode,
+    method: &str,
+    uri_path: &str,
+    raw_query: &str,
+    headers: &HeaderMap,
+    payload: &[u8],
+) -> Result<Option<crate::commercial::CommercialCaller>> {
+    if let Some(c) = node
+        .commercial
+        .try_authenticate_bearer_or_header(headers)
+        .await?
+    {
+        return Ok(Some(c));
+    }
+    node.commercial
+        .try_authenticate_sigv4(method, uri_path, raw_query, headers, payload)
+        .await
 }

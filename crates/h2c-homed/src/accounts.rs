@@ -440,17 +440,11 @@ impl HouseholdDirectory {
         payload_bytes: &[u8],
     ) -> Result<AuthenticatedMember> {
         let mut credential = None;
-        let mut signed_headers_raw = None;
-        let mut provided_sig_hex = None;
 
         for part in header_params.split(',') {
             let trimmed = part.trim();
             if let Some(v) = trimmed.strip_prefix("Credential=") {
                 credential = Some(v.trim());
-            } else if let Some(v) = trimmed.strip_prefix("SignedHeaders=") {
-                signed_headers_raw = Some(v.trim());
-            } else if let Some(v) = trimmed.strip_prefix("Signature=") {
-                provided_sig_hex = Some(v.trim());
             }
         }
 
@@ -464,9 +458,6 @@ impl HouseholdDirectory {
             ));
         }
         let access_key = cred_parts[0];
-        let date_stamp = cred_parts[1];
-        let region = cred_parts[2];
-        let service = cred_parts[3];
 
         let member = {
             let guard = self.members.read().await;
@@ -479,58 +470,15 @@ impl HouseholdDirectory {
                 })?
         };
 
-        let amz_date = headers
-            .get("x-amz-date")
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| HomeError::Unauthorized("missing x-amz-date header".to_string()))?;
-
-        let signed_headers_str = signed_headers_raw
-            .ok_or_else(|| HomeError::Unauthorized("missing SigV4 SignedHeaders".to_string()))?;
-        let mut canonical_headers = String::new();
-        for hname in signed_headers_str.split(';') {
-            let lower = hname.trim().to_ascii_lowercase();
-            let val = headers
-                .get(lower.as_str())
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .trim();
-            canonical_headers.push_str(&format!("{lower}:{val}\n"));
-        }
-
-        let payload_hash = headers
-            .get("x-amz-content-sha256")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| *v == "UNSIGNED-PAYLOAD")
-            .map(ToString::to_string)
-            .unwrap_or_else(|| hex::encode(Sha256::digest(payload_bytes)));
-
-        let canonical_query = canonicalize_query_string(raw_query);
-        let canonical_request = format!(
-            "{method}\n{uri_path}\n{canonical_query}\n{canonical_headers}\n{signed_headers_str}\n{payload_hash}"
-        );
-        let canon_req_hash = hex::encode(Sha256::digest(canonical_request.as_bytes()));
-        let scope = format!("{date_stamp}/{region}/{service}/aws4_request");
-        let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{canon_req_hash}");
-
-        let k_secret = format!("AWS4{}", member.s3_secret_key);
-        let k_date = hmac_sha256(k_secret.as_bytes(), date_stamp.as_bytes());
-        let k_region = hmac_sha256(&k_date, region.as_bytes());
-        let k_service = hmac_sha256(&k_region, service.as_bytes());
-        let k_signing = hmac_sha256(&k_service, b"aws4_request");
-        let expected_sig = hmac_sha256(&k_signing, string_to_sign.as_bytes());
-
-        let provided_bytes = hex::decode(
-            provided_sig_hex
-                .ok_or_else(|| HomeError::Unauthorized("missing SigV4 Signature".to_string()))?,
-        )
-        .map_err(|_| HomeError::Unauthorized("invalid SigV4 Signature hex".to_string()))?;
-
-        let matches: bool = expected_sig.as_slice().ct_eq(&provided_bytes).into();
-        if !matches {
-            return Err(HomeError::Unauthorized(
-                "AWS S3 SigV4 signature verification failed".to_string(),
-            ));
-        }
+        verify_aws_sigv4_secret(
+            header_params,
+            &member.s3_secret_key,
+            method,
+            uri_path,
+            raw_query,
+            headers,
+            payload_bytes,
+        )?;
 
         Ok(AuthenticatedMember {
             member_id: member.member_id,
@@ -539,6 +487,98 @@ impl HouseholdDirectory {
             member_vault_key: member.member_vault_key,
         })
     }
+}
+
+/// Verify an `AWS4-HMAC-SHA256` Authorization tail against a known `secret_key` in constant time.
+pub fn verify_aws_sigv4_secret(
+    sigv4_rest: &str,
+    secret_key: &str,
+    method: &str,
+    uri_path: &str,
+    raw_query: &str,
+    headers: &HeaderMap,
+    payload_bytes: &[u8],
+) -> Result<()> {
+    let mut credential = None;
+    let mut signed_headers_raw = None;
+    let mut provided_sig_hex = None;
+    for part in sigv4_rest.split(',') {
+        let trimmed = part.trim();
+        if let Some(v) = trimmed.strip_prefix("Credential=") {
+            credential = Some(v.trim());
+        } else if let Some(v) = trimmed.strip_prefix("SignedHeaders=") {
+            signed_headers_raw = Some(v.trim());
+        } else if let Some(v) = trimmed.strip_prefix("Signature=") {
+            provided_sig_hex = Some(v.trim());
+        }
+    }
+
+    let cred_parts: Vec<&str> = credential
+        .ok_or_else(|| HomeError::Unauthorized("missing SigV4 Credential".to_string()))?
+        .split('/')
+        .collect();
+    if cred_parts.len() != 5 || cred_parts[4] != "aws4_request" {
+        return Err(HomeError::Unauthorized(
+            "invalid SigV4 Credential scope".to_string(),
+        ));
+    }
+    let date_stamp = cred_parts[1];
+    let region = cred_parts[2];
+    let service = cred_parts[3];
+
+    let amz_date = headers
+        .get("x-amz-date")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| HomeError::Unauthorized("missing x-amz-date header".to_string()))?;
+
+    let signed_headers_str = signed_headers_raw
+        .ok_or_else(|| HomeError::Unauthorized("missing SigV4 SignedHeaders".to_string()))?;
+    let mut canonical_headers = String::new();
+    for hname in signed_headers_str.split(';') {
+        let lower = hname.trim().to_ascii_lowercase();
+        let val = headers
+            .get(lower.as_str())
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .trim();
+        canonical_headers.push_str(&format!("{lower}:{val}\n"));
+    }
+
+    let payload_hash = headers
+        .get("x-amz-content-sha256")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| *v == "UNSIGNED-PAYLOAD")
+        .map(ToString::to_string)
+        .unwrap_or_else(|| hex::encode(Sha256::digest(payload_bytes)));
+
+    let canonical_query = canonicalize_query_string(raw_query);
+    let canonical_request = format!(
+        "{method}\n{uri_path}\n{canonical_query}\n{canonical_headers}\n{signed_headers_str}\n{payload_hash}"
+    );
+    let canon_req_hash = hex::encode(Sha256::digest(canonical_request.as_bytes()));
+    let scope = format!("{date_stamp}/{region}/{service}/aws4_request");
+    let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{canon_req_hash}");
+
+    let k_secret = format!("AWS4{secret_key}");
+    let k_date = hmac_sha256(k_secret.as_bytes(), date_stamp.as_bytes());
+    let k_region = hmac_sha256(&k_date, region.as_bytes());
+    let k_service = hmac_sha256(&k_region, service.as_bytes());
+    let k_signing = hmac_sha256(&k_service, b"aws4_request");
+    let expected_sig = hmac_sha256(&k_signing, string_to_sign.as_bytes());
+
+    let provided_bytes = hex::decode(
+        provided_sig_hex
+            .ok_or_else(|| HomeError::Unauthorized("missing SigV4 Signature".to_string()))?,
+    )
+    .map_err(|_| HomeError::Unauthorized("invalid SigV4 Signature hex".to_string()))?;
+
+    let matches: bool = expected_sig.as_slice().ct_eq(&provided_bytes).into();
+    if !matches {
+        return Err(HomeError::Unauthorized(
+            "AWS S3 SigV4 signature verification failed".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {

@@ -155,6 +155,23 @@ pub fn build_admin_panel_router(node: Arc<HomeServerNode>) -> Router {
             "/api/panel/mail-relay",
             get(handle_panel_get_mail_relay).put(handle_panel_update_mail_relay),
         )
+        .route(
+            "/api/panel/commercial/keys",
+            get(handle_panel_list_commercial_keys).post(handle_panel_mint_commercial_key),
+        )
+        .route(
+            "/api/panel/commercial/keys/{key_id}",
+            delete(handle_panel_revoke_commercial_key),
+        )
+        .route(
+            "/oauth/authorize",
+            get(crate::server::handle_oauth_authorize),
+        )
+        .route(
+            "/oauth/approve",
+            post(crate::server::handle_oauth_approve),
+        )
+        .route("/oauth/token", post(crate::server::handle_oauth_token))
         .with_state(node)
 }
 
@@ -873,4 +890,67 @@ async fn handle_panel_update_mail_relay(
         .await;
     node.save_control_plane().await?;
     Ok(Json(cfg))
+}
+
+async fn handle_panel_list_commercial_keys(
+    State(node): State<Arc<HomeServerNode>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::commercial::CommercialApiKeySummary>>> {
+    let _admin = require_parent_admin(&node, &headers).await?;
+    Ok(Json(node.commercial.list_summaries().await))
+}
+
+async fn handle_panel_mint_commercial_key(
+    State(node): State<Arc<HomeServerNode>>,
+    headers: HeaderMap,
+    Json(req): Json<crate::commercial::MintCommercialKeyRequest>,
+) -> Result<Json<crate::commercial::MintedCommercialKey>> {
+    let admin = require_parent_admin(&node, &headers).await?;
+    let ttl_secs = req
+        .ttl_days
+        .unwrap_or(90)
+        .saturating_mul(86_400);
+    let minted = node
+        .commercial
+        .mint_key(
+            &req.label,
+            req.client_id,
+            &admin.member_id,
+            &req.scope,
+            ttl_secs,
+        )
+        .await?;
+    let _ = node
+        .accounts
+        .record_audit(
+            &admin.member_id,
+            "commercial_api_key",
+            &minted.key_id,
+            &format!("minted_api_key(label={}, scope={})", req.label, minted.scope_string),
+            true,
+        )
+        .await;
+    node.save_control_plane().await?;
+    Ok(Json(minted))
+}
+
+async fn handle_panel_revoke_commercial_key(
+    State(node): State<Arc<HomeServerNode>>,
+    Path(key_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<crate::commercial::CommercialApiKeySummary>> {
+    let admin = require_parent_admin(&node, &headers).await?;
+    let revoked = node.commercial.revoke_key(&key_id).await?;
+    let _ = node
+        .accounts
+        .record_audit(
+            &admin.member_id,
+            "commercial_api_key",
+            &key_id,
+            "revoked_api_key",
+            true,
+        )
+        .await;
+    node.save_control_plane().await?;
+    Ok(Json(revoked))
 }

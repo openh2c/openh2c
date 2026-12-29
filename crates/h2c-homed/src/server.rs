@@ -52,6 +52,9 @@ use crate::{
         EncryptedBuddyBundle, HostedBuddyVaultStore, restore_from_buddy_bundle,
         seal_snapshot_for_buddy,
     },
+    commercial::{
+        CommercialAccessRegistry, CommercialCaller, render_oauth_consent_html,
+    },
     db::{
         IsolatedHomeDbEngine, SchemaMigrationOutcome, SchemaMigrationRequest, SqlStatementRequest,
         SqlStatementResponse,
@@ -101,6 +104,7 @@ pub struct HomeServerNode {
     pub db: Arc<IsolatedHomeDbEngine>,
     pub rdp: Arc<OptInRdpBroker>,
     pub buddy_vaults: Arc<HostedBuddyVaultStore>,
+    pub commercial: Arc<CommercialAccessRegistry>,
     pub mail_relay: Arc<RwLock<MailRelayConfig>>,
     pub local_ca: X509CaAuthority,
     pub tls_leaf_key: TlsLeafKeyMaterial,
@@ -194,6 +198,7 @@ impl HomeServerNode {
             Arc::clone(&firewall),
         ));
         let buddy_vaults = Arc::new(HostedBuddyVaultStore::default());
+        let commercial = Arc::new(CommercialAccessRegistry::new());
 
         // Restore encrypted control-plane state across reboots if `<data_dir>/control-plane.sealed.cbor` exists!
         if let Some(cp) = load_sealed_control_plane(data_dir, &home_root).await? {
@@ -202,6 +207,7 @@ impl HomeServerNode {
             firewall.import_persisted_state(cp.firewall).await;
             db.import_persisted_state(cp.db_control).await;
             storage.import_persisted_state(cp.storage_meta).await;
+            commercial.import_persisted_state(cp.commercial).await;
 
             return Ok(Arc::new(Self {
                 data_dir: data_dir.to_path_buf(),
@@ -218,6 +224,7 @@ impl HomeServerNode {
                 db,
                 rdp,
                 buddy_vaults,
+                commercial,
                 mail_relay: Arc::new(RwLock::new(cp.mail_relay)),
                 local_ca,
                 tls_leaf_key: cp.tls_leaf_key,
@@ -272,6 +279,7 @@ impl HomeServerNode {
             db,
             rdp,
             buddy_vaults,
+            commercial,
             mail_relay: Arc::new(RwLock::new(MailRelayConfig::default())),
             local_ca,
             tls_leaf_key,
@@ -301,6 +309,7 @@ impl HomeServerNode {
             storage_meta: self.storage.export_persisted_state().await,
             share_grants: self.share_grants.read().await.clone(),
             mail_relay: self.mail_relay.read().await.clone(),
+            commercial: self.commercial.export_persisted_state().await,
         };
         save_sealed_control_plane(&self.data_dir, &self.home_root, &state).await
     }
@@ -482,6 +491,10 @@ pub fn build_home_router(node: Arc<HomeServerNode>) -> Router {
         // Native `h2cs://#my-home` 1-RTT Post-Quantum Channel
         .route("/v1/h2cs/handshake", post(handle_h2cs_handshake))
         .route("/v1/h2cs/invoke", post(handle_h2cs_invoke))
+        // OAuth2 / "Connect My Home Cloud" Consent & Token Exchange
+        .route("/oauth/authorize", get(handle_oauth_authorize))
+        .route("/oauth/approve", post(handle_oauth_approve))
+        .route("/oauth/token", post(handle_oauth_token))
         // S3-Compatible Object Storage (`s3.home.arpa`) & RFC 4918 WebDAV (`files.home.arpa`)
         .route("/s3/{bucket}", get(handle_s3_list_bucket))
         .route("/s3/{bucket}/{*key}", any(handle_s3_object))
@@ -967,6 +980,15 @@ async fn handle_db_migrate(
     headers: HeaderMap,
     Json(req): Json<SchemaMigrationRequest>,
 ) -> Result<Json<SchemaMigrationOutcome>> {
+    if let Some(comm) = node
+        .commercial
+        .try_authenticate_bearer_or_header(&headers)
+        .await?
+    {
+        comm.enforce_db(&db_scope, h2c_core::DbOperation::MigrateSchema)?;
+        let tok = mint_ephemeral_db_token(&node, &comm, &db_scope)?;
+        return Ok(Json(node.db.migrate_schema(&db_scope, &tok, req).await?));
+    }
     let token = extract_db_capability_token(&node, &headers).await?;
     Ok(Json(node.db.migrate_schema(&db_scope, &token, req).await?))
 }
@@ -977,10 +999,291 @@ async fn handle_db_query(
     headers: HeaderMap,
     Json(req): Json<SqlStatementRequest>,
 ) -> Result<Json<SqlStatementResponse>> {
+    if let Some(comm) = node
+        .commercial
+        .try_authenticate_bearer_or_header(&headers)
+        .await?
+    {
+        let upper = req.sql.trim_start().to_ascii_uppercase();
+        let op = if req.unseal_vault_fields {
+            h2c_core::DbOperation::ReadEncryptedVaultField
+        } else if upper.starts_with("SELECT") {
+            h2c_core::DbOperation::Select
+        } else if upper.starts_with("DELETE") {
+            h2c_core::DbOperation::Delete
+        } else {
+            h2c_core::DbOperation::InsertUpdate
+        };
+        comm.enforce_db(&db_scope, op)?;
+        let tok = mint_ephemeral_db_token(&node, &comm, &db_scope)?;
+        return Ok(Json(node.db.execute_statement(&db_scope, &tok, req).await?));
+    }
     let token = extract_db_capability_token(&node, &headers).await?;
     Ok(Json(
         node.db.execute_statement(&db_scope, &token, req).await?,
     ))
+}
+
+fn mint_ephemeral_db_token(
+    node: &HomeServerNode,
+    comm: &CommercialCaller,
+    db_scope: &str,
+) -> Result<DbSchemaCapabilityToken> {
+    let mut ops = Vec::new();
+    for s in &comm.db_scopes {
+        if s.db_scope == db_scope {
+            if s.allow_select {
+                ops.push(h2c_core::DbOperation::Select);
+            }
+            if s.allow_write {
+                ops.push(h2c_core::DbOperation::InsertUpdate);
+                ops.push(h2c_core::DbOperation::Delete);
+            }
+            if s.allow_migrate {
+                ops.push(h2c_core::DbOperation::MigrateSchema);
+            }
+            if s.allow_vault_read {
+                ops.push(h2c_core::DbOperation::ReadEncryptedVaultField);
+            }
+        }
+    }
+    let now = unix_now();
+    Ok(DbSchemaCapabilityToken::issue(
+        &node.home_root,
+        db_scope,
+        format!("api-key:{}", comm.key_id),
+        ops,
+        1,
+        now.saturating_sub(5),
+        now + 60,
+    )?)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct OAuthAuthorizeQuery {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub scope: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub app_label: String,
+    #[serde(default)]
+    pub code_challenge: String,
+    #[serde(default)]
+    pub code_challenge_method: String,
+}
+
+pub async fn handle_oauth_authorize(
+    State(node): State<Arc<HomeServerNode>>,
+    Query(q): Query<OAuthAuthorizeQuery>,
+) -> impl IntoResponse {
+    let label = if q.app_label.trim().is_empty() {
+        q.client_id.clone()
+    } else {
+        q.app_label
+    };
+    let html = render_oauth_consent_html(
+        node.home_domain.as_str(),
+        &q.client_id,
+        &label,
+        &q.redirect_uri,
+        &q.scope,
+        &q.state,
+        &q.code_challenge,
+        &q.code_challenge_method,
+    );
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OAuthApproveRequest {
+    pub client_id: String,
+    #[serde(default)]
+    pub app_label: String,
+    pub redirect_uri: String,
+    pub scope: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub code_challenge: String,
+    #[serde(default)]
+    pub code_challenge_method: String,
+    #[serde(default)]
+    pub approved_by: Option<String>,
+}
+
+pub async fn handle_oauth_approve(
+    State(node): State<Arc<HomeServerNode>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response> {
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let req: OAuthApproveRequest = if ct.contains("application/x-www-form-urlencoded") {
+        let mut map = BTreeMap::new();
+        for pair in body.split(|&b| b == b'&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let s = String::from_utf8_lossy(pair);
+            let (k, v) = s.split_once('=').unwrap_or((&s, ""));
+            map.insert(percent_decode_simple(k), percent_decode_simple(v));
+        }
+        OAuthApproveRequest {
+            client_id: map.remove("client_id").unwrap_or_default(),
+            app_label: map.remove("app_label").unwrap_or_default(),
+            redirect_uri: map.remove("redirect_uri").unwrap_or_default(),
+            scope: map.remove("scope").unwrap_or_default(),
+            state: map.remove("state").unwrap_or_default(),
+            code_challenge: map.remove("code_challenge").unwrap_or_default(),
+            code_challenge_method: map.remove("code_challenge_method").unwrap_or_default(),
+            approved_by: map.remove("approved_by"),
+        }
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| HomeError::BadRequest(format!("invalid OAuth approve JSON: {e}")))?
+    };
+
+    let approved_by = if let Some(b) = req.approved_by.clone() {
+        b
+    } else if let Ok(member) = node
+        .accounts
+        .authenticate_http_headers("POST", "/oauth/approve", "", &headers, &[])
+        .await
+    {
+        member.member_id
+    } else {
+        "home-admin".to_string()
+    };
+
+    let label = if req.app_label.trim().is_empty() {
+        req.client_id.clone()
+    } else {
+        req.app_label
+    };
+    let cc = if req.code_challenge.trim().is_empty() {
+        None
+    } else {
+        Some(req.code_challenge.trim().to_string())
+    };
+    let ccm = if req.code_challenge_method.trim().is_empty() {
+        None
+    } else {
+        Some(req.code_challenge_method.trim().to_string())
+    };
+
+    let code = node
+        .commercial
+        .create_authorization_code(
+            req.client_id,
+            label,
+            req.redirect_uri.clone(),
+            approved_by,
+            &req.scope,
+            cc,
+            ccm,
+        )
+        .await?;
+
+    let sep = if req.redirect_uri.contains('?') { '&' } else { '?' };
+    let location = if req.state.is_empty() {
+        format!("{}{sep}code={code}", req.redirect_uri)
+    } else {
+        format!("{}{sep}code={code}&state={}", req.redirect_uri, req.state)
+    };
+
+    let wants_json = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|a| a.contains("application/json"));
+
+    if wants_json {
+        Ok(Json(serde_json::json!({
+            "code": code,
+            "state": req.state,
+            "redirect_to": location,
+        }))
+        .into_response())
+    } else {
+        Ok((
+            StatusCode::FOUND,
+            [(header::LOCATION, location)],
+            Vec::<u8>::new(),
+        )
+            .into_response())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OAuthTokenRequest {
+    pub grant_type: String,
+    pub code: String,
+    pub client_id: String,
+    pub redirect_uri: String,
+    #[serde(default)]
+    pub code_verifier: Option<String>,
+}
+
+pub async fn handle_oauth_token(
+    State(node): State<Arc<HomeServerNode>>,
+    Json(req): Json<OAuthTokenRequest>,
+) -> Result<Json<serde_json::Value>> {
+    if req.grant_type != "authorization_code" {
+        return Err(HomeError::BadRequest(format!(
+            "unsupported grant_type `{}` (expected `authorization_code`)",
+            req.grant_type
+        )));
+    }
+    let minted = node
+        .commercial
+        .exchange_authorization_code(
+            &req.code,
+            &req.client_id,
+            &req.redirect_uri,
+            req.code_verifier.as_deref(),
+            crate::commercial::DEFAULT_API_KEY_TTL_SECS,
+        )
+        .await?;
+    node.save_control_plane().await?;
+    Ok(Json(serde_json::json!({
+        "access_token": minted.api_key,
+        "token_type": "Bearer",
+        "expires_in": minted.expires_in,
+        "expires_at_unix": minted.expires_at_unix,
+        "scope": minted.scope_string,
+        "key_id": minted.key_id,
+        "s3_access_key_id": minted.s3_access_key_id,
+        "s3_secret_access_key": minted.s3_secret_access_key,
+    })))
+}
+
+fn percent_decode_simple(input: &str) -> String {
+    let bytes = input.replace('+', " ").into_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(val) = u8::from_str_radix(
+                std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""),
+                16,
+            )
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[derive(Debug, Deserialize)]

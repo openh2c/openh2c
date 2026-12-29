@@ -28,6 +28,7 @@ use zeroize::Zeroize;
 
 use crate::{
     accounts::PersistedHouseholdState,
+    commercial::PersistedCommercialState,
     db::PersistedDbControlState,
     error::{HomeError, Result},
     firewall::PersistedFirewallState,
@@ -63,6 +64,8 @@ pub struct PersistedHomeControlPlane {
     pub share_grants: BTreeMap<String, ShareCapabilityGrant>,
     #[serde(default)]
     pub mail_relay: MailRelayConfig,
+    #[serde(default)]
+    pub commercial: PersistedCommercialState,
 }
 
 fn derive_control_plane_key(home_root: &RootIdentity) -> Result<[u8; 32]> {

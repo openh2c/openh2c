@@ -28,6 +28,7 @@
 
 pub mod accounts;
 pub mod buddy;
+pub mod commercial;
 pub mod db;
 pub mod discovery;
 pub mod error;
@@ -1659,6 +1660,258 @@ mod tests {
         .unwrap();
         assert_eq!(ryan_inbox.len(), 1);
         assert_eq!(ryan_inbox[0].subject, "Direct MX Tunnel");
+
+        let _ = tokio::fs::remove_dir_all(&data_dir).await;
+    }
+
+    #[tokio::test]
+    async fn commercial_oauth2_pkce_opaque_api_keys_sigv4_and_revocation_across_reboot() {
+        let now = unix_now();
+        let data_dir = fresh_temp_dir("commercial-oauth");
+        let home_root = RootIdentity::generate().unwrap();
+        let home_root_cbor = home_root.to_secret_cbor().unwrap();
+        let node = HomeServerNode::initialize(
+            &data_dir,
+            H2cDomain::new("#my-home").unwrap(),
+            home_root,
+            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(10, 200, 42, 1),
+            "vpn.alpha.openh2c.org".to_string(),
+            FeaturePortMap::default(),
+        )
+        .await
+        .unwrap();
+
+        let ryan = node
+            .enroll_family_member("ryan", "Ryan", FamilyRole::ParentAdmin, Some("ryan-pw".to_string()))
+            .await
+            .unwrap();
+        node.firewall
+            .install_object_storage_opt_in(
+                ObjectStorageOptInGrant::sign_opt_in(
+                    ryan.cert.clone(),
+                    &ryan.op_keypair,
+                    StorageNamespace::FamilyGlobal,
+                    vec!["photos".to_string()],
+                    true,
+                    true,
+                    true,
+                    now - 10,
+                    now + 86_400,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        node.firewall
+            .install_database_opt_in(
+                DatabaseOptInGrant::sign_opt_in(
+                    ryan.cert.clone(),
+                    &ryan.op_keypair,
+                    "corp:ryan:acme_photos",
+                    true,
+                    false,
+                    now - 10,
+                    now + 86_400,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let (http_addr, _h1) =
+            spawn_http_h2c_server(Arc::clone(&node), "127.0.0.1:0".parse().unwrap())
+                .await
+                .unwrap();
+        let (panel_addr, _h2) =
+            spawn_admin_panel_server(Arc::clone(&node), "127.0.0.1:0".parse().unwrap())
+                .await
+                .unwrap();
+        let base = format!("http://{http_addr}");
+        let panel_base = format!("http://{panel_addr}");
+        let http = reqwest::Client::new();
+        let ryan_basic = format!("Basic {}", BASE64_STANDARD.encode("ryan:ryan-pw"));
+
+        // 1. OAuth2 GET /oauth/authorize consent screen renders requested scopes
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        let challenge = crate::commercial::compute_pkce_s256_challenge(verifier);
+        let scope = "s3:readwrite:family-photos/2026/ db:migrate:corp:ryan:acme_photos db:write:corp:ryan:acme_photos db:select:corp:ryan:acme_photos";
+
+        let consent_url = format!(
+            "{panel_base}/oauth/authorize?client_id=acme-photos-cloud&app_label=Acme+Photos&redirect_uri=https%3A%2F%2Facme.example%2Fcallback&scope=s3%3Areadwrite%3Afamily-photos%2F2026%2F+db%3Amigrate%3Acorp%3Aryan%3Aacme_photos&state=xyz123&code_challenge={challenge}&code_challenge_method=S256"
+        );
+        let consent_html = http
+            .get(&consent_url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(consent_html.contains("Connect Acme Photos to #my-home"));
+        assert!(consent_html.contains("s3:readwrite:family-photos/2026/"));
+
+        // 2. Homeowner approves -> mints single-use authorization code
+        let approve_json: serde_json::Value = http
+            .post(format!("{panel_base}/oauth/approve"))
+            .header("Authorization", &ryan_basic)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({
+                "client_id": "acme-photos-cloud",
+                "app_label": "Acme Photos",
+                "redirect_uri": "https://acme.example/callback",
+                "scope": scope,
+                "state": "xyz123",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let code = approve_json["code"].as_str().unwrap();
+
+        // 3. Exchange code with correct PKCE S256 verifier (wrong verifier would consume code -> test replay next)
+        let token_json: serde_json::Value = http
+            .post(format!("{base}/oauth/token"))
+            .json(&serde_json::json!({
+                "grant_type": "authorization_code",
+                "code": code,
+                "client_id": "acme-photos-cloud",
+                "redirect_uri": "https://acme.example/callback",
+                "code_verifier": verifier
+            }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let api_key = token_json["access_token"].as_str().unwrap();
+        let key_id = token_json["key_id"].as_str().unwrap();
+        let s3_ak = token_json["s3_access_key_id"].as_str().unwrap();
+        let s3_sk = token_json["s3_secret_access_key"].as_str().unwrap();
+        assert!(api_key.starts_with("h2c_ak_"));
+        assert!(s3_ak.starts_with("AKIAH2C"));
+
+        // Replaying the consumed authorization code MUST fail (401)!
+        let replay = http
+            .post(format!("{base}/oauth/token"))
+            .json(&serde_json::json!({
+                "grant_type": "authorization_code",
+                "code": code,
+                "client_id": "acme-photos-cloud",
+                "redirect_uri": "https://acme.example/callback",
+                "code_verifier": verifier
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(replay.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // 4. Opaque Bearer h2c_ak_... uploads in-scope photo and is blocked out-of-scope!
+        let ok_put = http
+            .put(format!("{base}/s3/family-photos/2026/sunset.jpg"))
+            .header("Authorization", format!("Bearer {api_key}"))
+            .body(b"SUNSET_BYTES_2026".to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok_put.status(), reqwest::StatusCode::OK);
+
+        let denied_put = http
+            .put(format!("{base}/s3/family-photos/2025/old.jpg"))
+            .header("Authorization", format!("Bearer {api_key}"))
+            .body(b"WRONG_PREFIX".to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied_put.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 5. Paired commercial AWS SigV4 (AKIAH2C...) reads the photo in-scope, blocked out-of-scope!
+        let sig_hdrs = sign_aws_sigv4_headers(
+            s3_ak,
+            s3_sk,
+            "GET",
+            "/s3/family-photos/2026/sunset.jpg",
+            "",
+            &http_addr.to_string(),
+            "20261229T180000Z",
+            &[],
+        );
+        let mut s3_req = http
+            .get(format!("{base}/s3/family-photos/2026/sunset.jpg"))
+            .header("Host", http_addr.to_string());
+        for (hk, hv) in sig_hdrs {
+            s3_req = s3_req.header(hk, hv);
+        }
+        let s3_resp = s3_req.send().await.unwrap();
+        assert_eq!(s3_resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(s3_resp.bytes().await.unwrap().as_ref(), b"SUNSET_BYTES_2026");
+
+        // 6. Opaque Bearer h2c_ak_... migrates & queries isolated `corp:ryan:acme_photos`, blocked on vault!
+        let mig = http
+            .post(format!("{base}/v1/db/corp:ryan:acme_photos/migrate"))
+            .header("Authorization", format!("Bearer {api_key}"))
+            .json(&SchemaMigrationRequest {
+                migration_id: "0001_albums".to_string(),
+                up_sql: "CREATE TABLE albums (id INTEGER PRIMARY KEY, name TEXT);".to_string(),
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mig.status(), reqwest::StatusCode::OK);
+
+        let vault_blocked = http
+            .post(format!("{base}/v1/db/member:ryan:vault_cards/query"))
+            .header("Authorization", format!("Bearer {api_key}"))
+            .json(&SqlStatementRequest {
+                sql: "SELECT * FROM cards".to_string(),
+                params: vec![],
+                seal_param_indices: vec![],
+                unseal_vault_fields: false,
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(vault_blocked.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 7. Reboot persistence: fresh HomeServerNode loads sealed commercial API key & revocation!
+        let node2 = HomeServerNode::initialize(
+            &data_dir,
+            H2cDomain::new("#my-home").unwrap(),
+            RootIdentity::from_secret_cbor(&home_root_cbor).unwrap(),
+            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(10, 200, 42, 1),
+            "vpn.alpha.openh2c.org".to_string(),
+            FeaturePortMap::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(node2.commercial.list_summaries().await.len(), 1);
+
+        // 8. 1-click revoke via :9801 panel API immediately kills both Bearer and SigV4!
+        let rev = http
+            .delete(format!("{panel_base}/api/panel/commercial/keys/{key_id}"))
+            .header("Authorization", &ryan_basic)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rev.status(), reqwest::StatusCode::OK);
+
+        let after_revoke = http
+            .get(format!("{base}/s3/family-photos/2026/sunset.jpg"))
+            .header("Authorization", format!("Bearer {api_key}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(after_revoke.status(), reqwest::StatusCode::FORBIDDEN);
 
         let _ = tokio::fs::remove_dir_all(&data_dir).await;
     }

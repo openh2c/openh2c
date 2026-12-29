@@ -120,10 +120,18 @@ Commercial applications can discover a user's `#domain` across participating pro
   - Standard HTTPS clients can verify `*.<vlan_prefix>.home.arpa` via the OpenH2C Issuing CA (`https://ca.openh2c.org/v1/ca/root.pem`).
   - H2C-native apps can use **`h2cs://#my-home`** for end-to-end hybrid post-quantum encryption (`X448 + ML-KEM-1024` + `Ed448 + SLH-DSA-SHAKE-256f` + `XChaCha20-Poly1305`) with zero X.509 CA intermediaries.
 
-### What Is Not Built Yet (Future Enhancements)
+### Commercial Integration Features (All Built & Tested)
 
-If you want commercial integrations to feel like a traditional "Connect with OpenH2C" API-key flow, the following items are **not yet implemented** and would be good follow-up additions:
+All three commercial developer integration layers are implemented in `crates/h2c-homed/src/commercial.rs`, wired into S3, DB, `:9801`, and sealed reboot persistence (`control-plane.sealed.cbor`):
 
-1. **OAuth2 / "Connect My Home Cloud" consent flow** — A browser redirect from a commercial service to the homeowner's `:9801` panel (or mobile app) that lets the user visually approve bucket/DB scopes and mint a scoped token in one click.
-2. **Unified static/opaque API-key facade (`Authorization: Bearer h2c_ak_...`)** — Today commercial services must pass cryptographically signed CBOR capability tokens (`X-H2C-Share-Grant` for storage, `X-H2C-Db-Token` for DB) rather than a single generic API key string stored server-side. Wrapping those grants in a revocable opaque API key table inside `h2c-homed` would simplify third-party SDKs while keeping least-privilege scoping intact.
-3. **Standard AWS Signature V4 verification** — Currently `s3.home.arpa` accepts `X-H2C-Share-Grant` and household HTTP auth headers, not full AWS SDK SigV4 request signing. Adding SigV4 would allow unmodified S3 SDKs (iOS/Android photo backup apps, `rclone`, AWS SDKs) to plug straight in with an access key ID and secret key.
+1. **OAuth2 / "Connect My Home Cloud" Consent Flow (with PKCE `S256`)**
+   - `GET /oauth/authorize` renders the homeowner consent screen on `:9801` displaying the requesting app and exact `s3:...` / `db:...` scopes.
+   - `POST /oauth/approve` issues a single-use 5-minute authorization code (`h2c_code_...`).
+   - `POST /oauth/token` verifies `client_id`, `redirect_uri`, and PKCE `S256` (`code_verifier`), consumes the code, and returns an opaque Bearer key plus paired S3 SigV4 credentials.
+2. **Unified Opaque API-Key Facade (`Authorization: Bearer h2c_ak_...` or `X-H2C-Api-Key`)**
+   - Plaintext bearer keys are **never** stored on disk — only their `BLAKE3` digest is persisted inside the `XChaCha20-Poly1305`-sealed control plane.
+   - Supports fine-grained space-separated scopes (`s3:readwrite:family-photos/2026/`, `db:migrate:corp:ryan:acme_photos`, `db:select:...`, `db:write:...`, `db:vault_read:...`).
+   - Manage and revoke in 1 click via `GET / POST /api/panel/commercial/keys` and `DELETE /api/panel/commercial/keys/{key_id}` on `:9801`.
+3. **Standard AWS Signature V4 (`AWS4-HMAC-SHA256`) Verification**
+   - Every commercial API key also mints a scoped S3 keypair (`AKIAH2C...` + secret) verified in constant time against canonical request, date/region/service scope, and payload SHA-256 (`UNSIGNED-PAYLOAD` supported).
+   - Unmodified S3 SDKs, `rclone`, and iOS/Android backup apps can upload photos/files directly to `s3.home.arpa` within the approved bucket/prefix scope.
