@@ -1,7 +1,7 @@
 [package]
 name = "h2c-homed"
 description = "OpenH2C 24/7 home PC and router personal cloud daemon (S3/NFS/WebDAV, SQLite vaults, IMAP mail, Opt-In RDP, USB pool, and :9801 web panel)"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true

@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "h2c-admin"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "clap",
  "h2c-advd",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "h2c-advd"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "axum",
  "clap",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "h2c-homed"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aws-lc-rs",
  "axum",

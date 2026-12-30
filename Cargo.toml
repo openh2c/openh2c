@@ -21,7 +21,7 @@ keywords = ["vpn", "post-quantum", "wireguard", "networking", "cryptography"]
 
 [workspace.dependencies]
 h2c-core = { version = "0.1.0", path = "crates/h2c-core" }
-h2c-advd = { version = "0.1.0", path = "crates/h2c-advd" }
+h2c-advd = { version = "0.1.2", path = "crates/h2c-advd" }
 h2c-vpn-server = { version = "0.1.0", path = "crates/h2c-vpn-server" }
 
 # Optimize third-party cryptographic dependencies (SLH-DSA, ML-DSA, ML-KEM, Curve448)

@@ -194,6 +194,32 @@ impl AdvdClient {
         decode_cbor_response(resp).await
     }
 
+    /// Submit a privacy-preserving [`RootZoneClaim`] to the OpenH2C Global Registry
+    /// (`PUT /v1/domains/claims` at `https://api.openh2c.org`), attaching a keyed-`BLAKE3`
+    /// `X-H2C-Registrar-Token` when `registrar_secret` is provided.
+    pub async fn submit_registry_domain_claim(
+        &self,
+        claim: &RootZoneClaim,
+        registrar_secret: &[u8; 32],
+        caller_id: &str,
+    ) -> Result<RootLogEntry> {
+        let now = unix_now();
+        let token = ProviderAuthToken::issue(registrar_secret, caller_id, now, now + 120)?;
+        let token_hex = token.to_header_value()?;
+        let body = to_canonical_cbor(claim)?;
+        let resp = self
+            .http
+            .put(format!("{}/v1/domains/claims", self.base_url))
+            .header(reqwest::header::CONTENT_TYPE, MIME_CBOR)
+            .header(reqwest::header::ACCEPT, MIME_CBOR)
+            .header("x-h2c-registrar-token", token_hex)
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| AdvdError::Transport(e.to_string()))?;
+        decode_cbor_response(resp).await
+    }
+
     /// Fetch and audit the full H2C Root Zone Transparency Log (`GET /v1/root/log`).
     pub async fn fetch_verified_root_zone_log(&self) -> Result<RootZoneLog> {
         let resp = self

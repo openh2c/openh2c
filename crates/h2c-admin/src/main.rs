@@ -190,6 +190,13 @@ enum Command {
         sequence: u64,
         #[arg(long, default_value_t = 365)]
         ttl_days: u64,
+        /// Optional 32-byte (64-hex) registrar secret to sign `X-H2C-Registrar-Token`
+        /// and submit to `PUT /v1/domains/claims` (required by `https://api.openh2c.org`).
+        #[arg(long, env = "OPENH2C_REGISTRAR_SECRET_HEX")]
+        registrar_secret_hex: Option<String>,
+        /// Optional registrar identifier embedded in the signed `RootZoneClaim` / auth token.
+        #[arg(long, default_value = "h2c-admin")]
+        registrar_id: String,
     },
 
     /// Compute the local zero-knowledge `BLAKE3` commitment hash for `#domain` (e.g. `#my-home`).
@@ -559,6 +566,8 @@ async fn main() -> Result<(), String> {
             delegate_ns,
             sequence,
             ttl_days,
+            registrar_secret_hex,
+            registrar_id,
         } => {
             let domain = H2cDomain::parse_normalized(&domain).map_err(|e| e.to_string())?;
             let root_bytes = tokio::fs::read(&root_key)
@@ -580,21 +589,41 @@ async fn main() -> Result<(), String> {
                 });
             }
 
-            let claim = RootZoneClaim::sign_claim(
-                &root,
-                domain.clone(),
-                ns_list,
-                sequence,
-                now,
-                now + ttl_days * 86_400,
-            )
+            let claim = if registrar_secret_hex.is_some() {
+                RootZoneClaim::sign_claim_with_registrar(
+                    &root,
+                    domain.clone(),
+                    Some(registrar_id.clone()),
+                    ns_list,
+                    sequence,
+                    now,
+                    now + ttl_days * 86_400,
+                )
+            } else {
+                RootZoneClaim::sign_claim(
+                    &root,
+                    domain.clone(),
+                    ns_list,
+                    sequence,
+                    now,
+                    now + ttl_days * 86_400,
+                )
+            }
             .map_err(|e| e.to_string())?;
 
             let client = AdvdClient::new(&root_advd_url).map_err(|e| e.to_string())?;
-            let entry = client
-                .submit_root_zone_claim(&claim)
-                .await
-                .map_err(|e| e.to_string())?;
+            let entry = if let Some(secret_hex) = &registrar_secret_hex {
+                let secret = decode_32_hex(secret_hex)?;
+                client
+                    .submit_registry_domain_claim(&claim, &secret, &registrar_id)
+                    .await
+                    .map_err(|e| e.to_string())?
+            } else {
+                client
+                    .submit_root_zone_claim(&claim)
+                    .await
+                    .map_err(|e| e.to_string())?
+            };
             println!(
                 "Committed blinded commitment {} for {domain} to H2C Root Zone log index #{} (entry_hash={})",
                 entry.claim.payload.domain_commitment,

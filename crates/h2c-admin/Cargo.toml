@@ -1,7 +1,7 @@
 [package]
 name = "h2c-admin"
 description = "OpenH2C CLI for Cloud VLAN provisioning, peer enrollment, zero-knowledge #domain claims, and multi-provider route search"
-version.workspace = true
+version = "0.1.2"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
@@ -25,6 +25,6 @@ pkg-fmt = "tgz"
 h2c-core.workspace = true
 h2c-advd.workspace = true
 
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 hex = "0.4"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "fs"] }
