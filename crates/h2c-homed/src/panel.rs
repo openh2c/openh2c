@@ -163,6 +163,7 @@ pub fn build_admin_panel_router(node: Arc<HomeServerNode>) -> Router {
             "/api/panel/commercial/keys/{key_id}",
             delete(handle_panel_revoke_commercial_key),
         )
+        .route("/api/panel/lan/devices", get(handle_panel_lan_devices))
         .route(
             "/oauth/authorize",
             get(crate::server::handle_oauth_authorize),
@@ -953,4 +954,14 @@ async fn handle_panel_revoke_commercial_key(
         .await;
     node.save_control_plane().await?;
     Ok(Json(revoked))
+}
+
+async fn handle_panel_lan_devices(
+    State(node): State<Arc<HomeServerNode>>,
+    headers: HeaderMap,
+) -> Result<Json<crate::lan_scan::LanDevicesSnapshot>> {
+    let _admin = require_parent_admin(&node, &headers).await?;
+    Ok(Json(crate::lan_scan::discover_local_lan_devices(
+        node.cloud_vlan_ipv4,
+    )))
 }

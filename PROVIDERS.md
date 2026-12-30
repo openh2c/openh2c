@@ -135,3 +135,14 @@ All three commercial developer integration layers are implemented in `crates/h2c
 3. **Standard AWS Signature V4 (`AWS4-HMAC-SHA256`) Verification**
    - Every commercial API key also mints a scoped S3 keypair (`AKIAH2C...` + secret) verified in constant time against canonical request, date/region/service scope, and payload SHA-256 (`UNSIGNED-PAYLOAD` supported).
    - Unmodified S3 SDKs, `rclone`, and iOS/Android backup apps can upload photos/files directly to `s3.home.arpa` within the approved bucket/prefix scope.
+
+---
+
+## 6. No-Logs VPN Compatibility
+
+OpenH2C is compatible with strict **no-logs** VPN operations because it separates **live in-memory routing** from **activity/traffic logging**:
+
+- **No connection history, source-IP, or traffic logs:** `h2c-popd` holds active tunnel routes strictly in RAM to switch packets (or forward them across the UDP `:51880` POP-to-POP trunk). When a client disconnects, its route announcement is withdrawn — nothing needs to be logged to disk.
+- **No DNS query logging:** Both `h2c-advd` and `root-dns.openh2c.org:53` answer `#<label>` referrals strictly in volatile memory using blinded 256-bit `BLAKE3` commitments, never exposing or logging cleartext home `#domain` names.
+- **Minimal static state required:** Like any multi-device VPN/mesh, a provider holds only the customer's `CloudVlanDescriptor` (static `10.x.y.0/24` overlay), `VlanMembershipCert` public-key bindings (to authorize connecting peers), and ephemeral active-session routes in memory.
+- **Operator guidance:** Keep reverse-proxy access logs disabled on `h2c-advd` / DNS endpoints and state clearly in your privacy policy that Cloud VLAN routing state lives in RAM only, with zero browsing, DNS, timestamp, or real-world source-IP logging.

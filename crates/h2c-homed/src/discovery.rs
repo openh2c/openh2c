@@ -55,6 +55,19 @@ pub async fn answer_home_arpa_dns_query(
     client_ip: IpAddr,
     raw_query: &[u8],
 ) -> DnsMessage {
+    answer_home_arpa_dns_query_with_lan_devices(net_cfg, firewall, &[], client_ip, raw_query).await
+}
+
+/// Answer a Unicast DNS-SD / `home.arpa.` DNS query, also resolving discovered local LAN device
+/// aliases (`<hostname>.home.arpa`) to their local IPv4 on home Wi-Fi or collision-free 1:1
+/// `NETMAP` virtual IPv4 for remote Cloud VLAN clients.
+pub async fn answer_home_arpa_dns_query_with_lan_devices(
+    net_cfg: &HairpinNetworkConfig,
+    firewall: &HomeFeatureFirewall,
+    lan_devices: &[crate::lan_scan::DiscoveredLanDevice],
+    client_ip: IpAddr,
+    raw_query: &[u8],
+) -> DnsMessage {
     let query = match DnsMessage::decode(raw_query) {
         Ok(q) => q,
         Err(_) => {
@@ -266,6 +279,32 @@ pub async fn answer_home_arpa_dns_query(
             flags: 0x8400 | rd_bit | DNS_RCODE_NOERROR,
             questions: query.questions,
             answers,
+            authorities: Vec::new(),
+            additionals: Vec::new(),
+        };
+    }
+
+    // Check discovered local LAN device aliases (`<hostname>.home.arpa`)!
+    if (q.qtype == DNS_TYPE_A || q.qtype == DNS_QTYPE_ANY)
+        && let Some(dev) = lan_devices
+            .iter()
+            .find(|d| d.dns_name.as_deref() == Some(qname.as_str()))
+    {
+        let resolved_ip = if is_on_home_lan {
+            dev.ip_address
+        } else {
+            dev.netmap_ipv4.unwrap_or(dev.ip_address)
+        };
+        return DnsMessage {
+            id: query.id,
+            flags: 0x8400 | rd_bit | DNS_RCODE_NOERROR,
+            questions: query.questions,
+            answers: vec![DnsRecord {
+                name: qname,
+                class: DNS_CLASS_IN,
+                ttl: 30,
+                rdata: DnsRdata::A(resolved_ip),
+            }],
             authorities: Vec::new(),
             additionals: Vec::new(),
         };

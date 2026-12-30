@@ -479,6 +479,8 @@ pub fn build_home_router(node: Arc<HomeServerNode>) -> Router {
         .route("/v1/mail/mx-deliver", post(handle_inbound_mx_deliver))
         // 100% Local ACL-Filtered Full-Text Search
         .route("/v1/search", get(handle_local_search))
+        // Local L2 LAN Device Discovery (`arp` + DHCP leases + collision-free NETMAP aliases)
+        .route("/v1/lan/devices", get(handle_lan_devices))
         // 1-Tap Per-Member Device Config Generators (`.mobileconfig` & Cross-Platform JSON)
         .route(
             "/v1/provision/apple.mobileconfig",
@@ -790,6 +792,19 @@ async fn handle_download_rdp_file(
 
 async fn handle_usb_candidates() -> Json<Vec<DetectedUsbMountCandidate>> {
     Json(detect_linux_usb_mount_candidates())
+}
+
+async fn handle_lan_devices(
+    State(node): State<Arc<HomeServerNode>>,
+    headers: HeaderMap,
+) -> Result<Json<crate::lan_scan::LanDevicesSnapshot>> {
+    let _caller = node
+        .accounts
+        .authenticate_http_headers("GET", "/v1/lan/devices", "", &headers, &[])
+        .await?;
+    Ok(Json(crate::lan_scan::discover_local_lan_devices(
+        node.cloud_vlan_ipv4,
+    )))
 }
 
 async fn handle_list_usb_volumes(

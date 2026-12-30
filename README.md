@@ -54,7 +54,7 @@ cargo add --git https://github.com/openh2c/openh2c h2c-core
 - **24/7 Home Personal Cloud (`h2c-homed` + `:9801` Web Portal):** Native default-deny feature firewall (`OptInGrant` + live Linux kernel `nftables` enforcement), `XChaCha20-Poly1305`-sealed control-plane reboot persistence, 24-word mnemonic & `K-of-N` Shamir Secret Sharing key recovery, family-member account isolation + global `family` namespace, unified S3 / WebDAV / plain-IP NFSv3 storage, USB add-on storage extension & offline backups, isolated SQLite vaults, `.eml` + IMAP4rev1 (`:9143`) + ESMTP (`:9587`) + Cloud VLAN MX mail relay, Opt-In MS-RDPBCGR Remote Desktop gateway, Unicast DNS-SD LAN hairpinning, and 1-tap `.mobileconfig` device onboarding.
 - **Extensionless `#my-home` Naming + Standard BGP-4:** Carries `#<label>` names natively over RFC 1035 / RFC 2181 §11 DNS (`121-byte` post-quantum root key in a single `TXT` record) while `h2c-popd` emits Cloud VLAN server/proxy prefixes via standard RFC 4271 / RFC 4760 BGP-4.
 
-See [OVERVIEW.md](OVERVIEW.md) for the full architectural and cryptographic specification.
+See [OVERVIEW.md](OVERVIEW.md) for the full architectural and cryptographic specification, [PROVIDERS.md](PROVIDERS.md) for the VPN provider integration summary, and the [**OpenH2C VPN Provider Implementation Manual (PDF)**](https://openh2c.org/downloads/OpenH2C-VPN-Provider-Manual.pdf) for the complete step-by-step OpenVPN, IPsec IKEv2 (strongSwan), and WireGuard deployment guide.
 
 ---
 

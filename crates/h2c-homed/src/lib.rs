@@ -33,6 +33,7 @@ pub mod db;
 pub mod discovery;
 pub mod error;
 pub mod firewall;
+pub mod lan_scan;
 pub mod mail;
 pub mod nfs;
 pub mod panel;

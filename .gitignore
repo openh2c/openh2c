@@ -2,6 +2,7 @@
 /target
 /.runtime
 *.cbor.tmp
+/docs/*.pdf
 
 # Editor & OS files
 /.idea
